@@ -55,6 +55,14 @@ html,body{height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,sans-seri
 .mb-erase{background:#3a1a1a;color:#f06060;border:1px solid #a03030}
 .mb-select{background:#2a2a1a;color:var(--sel);border:1px solid #a09020}
 .mb-shape{background:#1a1a3a;color:#9090ff;border:1px solid #5050b0}
+.mb-debug{background:#1a2a1a;color:#40ff80;border:1px solid #208040}
+#debug-info{
+  position:absolute;bottom:8px;left:50%;transform:translateX(-50%);
+  background:rgba(10,30,15,.92);border:1px solid #208040;border-radius:8px;
+  padding:8px 16px;font-size:11px;color:#40ff80;pointer-events:none;
+  display:none;text-align:center;line-height:1.8;min-width:220px;
+  backdrop-filter:blur(4px);
+}
 #pos-info{position:absolute;bottom:8px;left:8px;background:rgba(0,0,0,.65);backdrop-filter:blur(4px);border:1px solid var(--border);border-radius:6px;padding:5px 9px;font-size:11px;color:var(--muted);pointer-events:none}
 #hint{position:absolute;top:9px;right:9px;background:rgba(0,0,0,.55);border:1px solid var(--border);border-radius:6px;padding:7px 11px;font-size:10px;color:var(--muted);pointer-events:none;line-height:1.9}
 #hint b{color:var(--text)}
@@ -130,6 +138,7 @@ kbd{background:#1a1a38;border:1px solid #3a3a6a;border-radius:4px;padding:1px 6p
     <div class="tb-btn active" id="btn-place" title="Place blocks (B)">&#129528; Place</div>
     <div class="tb-btn" id="btn-erase" title="Erase blocks (E)">&#128465; Erase</div>
     <div class="tb-btn" id="btn-select" title="Select (F)">&#11041; Select</div>
+    <div class="tb-btn" id="btn-debug" title="Debug Stick — cycle block rotation/axis/direction (D)">&#128295; Debug Stick</div>
   </div>
   <div class="tb-sep"></div>
   <div class="tb-group">
@@ -141,9 +150,13 @@ kbd{background:#1a1a38;border:1px solid #3a3a6a;border-radius:4px;padding:1px 6p
   <div class="tb-sep"></div>
   <div class="tb-btn" id="btn-swap" title="Swap LMB/RMB actions (Q)">&#8644; Swap LMB/RMB</div>
   <div class="tb-sep"></div>
-  <div class="tb-btn" id="btn-export" title="Export world as JSON">&#128229; Export</div>
-  <div class="tb-btn" id="btn-import" title="Import world from JSON">&#128228; Import</div>
-  <input type="file" id="import-file" accept=".json" style="display:none">
+  <div class="tb-btn" id="btn-export" title="Export world">&#128229; Export &#9660;</div>
+  <div id="export-format-pick" style="position:fixed;background:#161628;border:1px solid #2a2a5a;border-radius:8px;padding:5px;z-index:9000;display:none;box-shadow:0 8px 32px rgba(0,0,0,.7)">
+    <div class="dd-item" onclick="exportJSON();document.getElementById('export-format-pick').classList.remove('open')">&#128209; BlockForge JSON (.json)</div>
+    <div class="dd-item" onclick="exportLitematica();document.getElementById('export-format-pick').classList.remove('open')">&#129520; Litematica (.litematica)</div>
+  </div>
+  <div class="tb-btn" id="btn-import" title="Import world (.json or .litematica)">&#128228; Import</div>
+  <input type="file" id="import-file" accept=".json,.litematica" style="display:none">
   <div class="tb-sep"></div>
   <div class="tb-btn" id="btn-help" title="Keyboard shortcuts & help (?)">&#63; Help</div>
   <div class="tb-right">
@@ -169,14 +182,16 @@ kbd{background:#1a1a38;border:1px solid #3a3a6a;border-radius:4px;padding:1px 6p
   <div id="sidebar">
     <div class="sb-head">BLOCKS <span class="sb-badge" id="sb-badge">0</span></div>
     <input id="block-search" type="text" placeholder="Search blocks...">
+    <div id="active-block-info" style="padding:4px 10px;font-size:10px;color:var(--muted);border-bottom:1px solid var(--border);flex-shrink:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Select a block</div>
     <div id="block-list"></div>
   </div>
   <div id="vp-wrap">
     <canvas id="viewport"></canvas>
     <div id="mode-badge" class="mb-place">&#10022; Place Mode</div>
     <div id="pos-info">XYZ: <span id="pos-display">-</span></div>
-    <div id="hint"><b>MMB drag</b> - Rotate<br><b>WASD</b> - Pan<br><b>Scroll</b> - Zoom<br><b id="hint-lmb" style="color:#5dde45">LMB</b> - Active tool<br><b id="hint-rmb" style="color:#f06060">RMB</b> - Quick erase</div>
+    <div id="hint"><b>MMB drag</b> - Rotate<br><b>WASD</b> - Pan<br><b>Scroll</b> - Zoom<br><b id="hint-lmb" style="color:#5dde45">LMB</b> - Active tool<br><b id="hint-rmb" style="color:#f06060">RMB</b> - Quick erase<br><b style="color:#a060ff">⟳</b> - Colored badge = directional block</div>
     <div id="shape-info"></div>
+    <div id="debug-info">🔧 Debug Stick<br><span id="debug-block-name" style="color:#fff">—</span><br><span id="debug-rot-label" style="color:#80ffb0">—</span></div>
     <div id="shape-edit-bar">
       <span id="shape-edit-label">Shape selected</span>
       <div class="bar-sep"></div>
@@ -224,6 +239,7 @@ kbd{background:#1a1a38;border:1px solid #3a3a6a;border-radius:4px;padding:1px 6p
       <div class="help-row"><div class="help-key"><kbd>B</kbd></div><div class="help-desc">Place mode</div></div>
       <div class="help-row"><div class="help-key"><kbd>E</kbd></div><div class="help-desc">Erase mode</div></div>
       <div class="help-row"><div class="help-key"><kbd>F</kbd></div><div class="help-desc">Select mode</div></div>
+      <div class="help-row"><div class="help-key"><kbd>D</kbd></div><div class="help-desc">Debug Stick — click block to cycle rotation</div></div>
       <div class="help-row"><div class="help-key"><kbd>Q</kbd></div><div class="help-desc">Swap LMB / RMB</div></div>
     </div>
     <div class="help-section"><h3>Camera</h3>
@@ -266,58 +282,728 @@ kbd{background:#1a1a38;border:1px solid #3a3a6a;border-radius:4px;padding:1px 6p
 
 // ═══ BLOCK DATA ═══
 var BLOCKS=[
-  {id:"grass",name:"Grass",color:"#5D8C2E",cat:"Natural"},{id:"dirt",name:"Dirt",color:"#866043",cat:"Natural"},
-  {id:"stone",name:"Stone",color:"#7A7A7A",cat:"Natural"},{id:"cobblestone",name:"Cobblestone",color:"#636363",cat:"Natural"},
-  {id:"sand",name:"Sand",color:"#DDD09B",cat:"Natural"},{id:"gravel",name:"Gravel",color:"#908080",cat:"Natural"},
-  {id:"clay",name:"Clay",color:"#9AA3B2",cat:"Natural"},{id:"bedrock",name:"Bedrock",color:"#3C3C3C",cat:"Natural"},
-  {id:"sandstone",name:"Sandstone",color:"#C8B870",cat:"Natural"},{id:"red_sandstone",name:"Red Sandstone",color:"#A05830",cat:"Natural"},
-  {id:"oak_log",name:"Oak Log",color:"#7A5C3A",cat:"Wood"},{id:"birch_log",name:"Birch Log",color:"#C8C090",cat:"Wood"},
-  {id:"spruce_log",name:"Spruce Log",color:"#3D2E1A",cat:"Wood"},{id:"jungle_log",name:"Jungle Log",color:"#7A5028",cat:"Wood"},
-  {id:"acacia_log",name:"Acacia Log",color:"#AA5822",cat:"Wood"},{id:"dark_oak_log",name:"Dark Oak Log",color:"#3D2A10",cat:"Wood"},
-  {id:"oak_planks",name:"Oak Planks",color:"#B08050",cat:"Wood"},{id:"birch_planks",name:"Birch Planks",color:"#D4C285",cat:"Wood"},
-  {id:"spruce_planks",name:"Spruce Planks",color:"#6B4A2A",cat:"Wood"},{id:"dark_oak_planks",name:"Dark Oak",color:"#4A3018",cat:"Wood"},
-  {id:"bricks",name:"Bricks",color:"#9C4A3A",cat:"Stone"},{id:"stone_bricks",name:"Stone Bricks",color:"#6A6A6A",cat:"Stone"},
-  {id:"mossy_stone",name:"Mossy Stone",color:"#5A7050",cat:"Stone"},{id:"granite",name:"Granite",color:"#9E6B5C",cat:"Stone"},
-  {id:"diorite",name:"Diorite",color:"#C0C0C0",cat:"Stone"},{id:"andesite",name:"Andesite",color:"#7A7A7A",cat:"Stone"},
-  {id:"obsidian",name:"Obsidian",color:"#1A0B2E",cat:"Stone"},{id:"deepslate",name:"Deepslate",color:"#404050",cat:"Stone"},
-  {id:"tuff",name:"Tuff",color:"#6A6A58",cat:"Stone"},{id:"calcite",name:"Calcite",color:"#D8D8D0",cat:"Stone"},
-  {id:"coal_ore",name:"Coal Ore",color:"#525252",cat:"Ores"},{id:"iron_ore",name:"Iron Ore",color:"#877065",cat:"Ores"},
-  {id:"gold_ore",name:"Gold Ore",color:"#907030",cat:"Ores"},{id:"diamond_ore",name:"Diamond Ore",color:"#4A8A9A",cat:"Ores"},
-  {id:"emerald_ore",name:"Emerald Ore",color:"#3A7A4A",cat:"Ores"},{id:"iron_block",name:"Iron Block",color:"#D0D0D0",cat:"Ores"},
-  {id:"gold_block",name:"Gold Block",color:"#E8C030",cat:"Ores"},{id:"diamond_block",name:"Diamond Block",color:"#60D0D0",cat:"Ores"},
-  {id:"emerald_block",name:"Emerald Block",color:"#30C050",cat:"Ores"},{id:"netherite_block",name:"Netherite",color:"#2A2228",cat:"Ores"},
-  {id:"redstone_block",name:"Redstone Block",color:"#C02020",cat:"Ores"},{id:"lapis_block",name:"Lapis Block",color:"#2840A0",cat:"Ores"},
-  {id:"oak_leaves",name:"Oak Leaves",color:"#3A6E2A",cat:"Nature"},{id:"spruce_leaves",name:"Spruce Leaves",color:"#2A5020",cat:"Nature"},
-  {id:"cactus",name:"Cactus",color:"#4A7A30",cat:"Nature"},{id:"melon",name:"Melon",color:"#88AA30",cat:"Nature"},
-  {id:"pumpkin",name:"Pumpkin",color:"#D07020",cat:"Nature"},{id:"moss_block",name:"Moss Block",color:"#406030",cat:"Nature"},
-  {id:"netherrack",name:"Netherrack",color:"#7A2020",cat:"Nether"},{id:"soul_sand",name:"Soul Sand",color:"#4A3828",cat:"Nether"},
-  {id:"glowstone",name:"Glowstone",color:"#E8C870",cat:"Nether"},{id:"nether_bricks",name:"Nether Bricks",color:"#3A1818",cat:"Nether"},
-  {id:"magma_block",name:"Magma Block",color:"#8A3010",cat:"Nether"},{id:"basalt",name:"Basalt",color:"#3C3C44",cat:"Nether"},
-  {id:"blackstone",name:"Blackstone",color:"#252028",cat:"Nether"},{id:"warped_nylium",name:"Warped Nylium",color:"#187868",cat:"Nether"},
-  {id:"glass",name:"Glass",color:"#90D0E8",cat:"Special"},{id:"ice",name:"Ice",color:"#A0C8FF",cat:"Special"},
-  {id:"packed_ice",name:"Packed Ice",color:"#80A8FF",cat:"Special"},{id:"snow",name:"Snow Block",color:"#F0F8FF",cat:"Special"},
-  {id:"water",name:"Water",color:"#2A50C0",cat:"Special"},{id:"lava",name:"Lava",color:"#E05010",cat:"Special"},
-  {id:"tnt",name:"TNT",color:"#C03030",cat:"Special"},{id:"sponge",name:"Sponge",color:"#C8C030",cat:"Special"},
-  {id:"bookshelf",name:"Bookshelf",color:"#9A7040",cat:"Special"},{id:"crafting_table",name:"Crafting Table",color:"#8A4020",cat:"Special"},
-  {id:"wc",name:"White",color:"#E8E8E8",cat:"Concrete"},{id:"lgc",name:"Light Gray",color:"#9A9A9A",cat:"Concrete"},
-  {id:"gc",name:"Gray",color:"#606060",cat:"Concrete"},{id:"bkc",name:"Black",color:"#181818",cat:"Concrete"},
-  {id:"rc",name:"Red",color:"#A02020",cat:"Concrete"},{id:"oc",name:"Orange",color:"#D06010",cat:"Concrete"},
-  {id:"yc",name:"Yellow",color:"#D0C020",cat:"Concrete"},{id:"lic",name:"Lime",color:"#50A020",cat:"Concrete"},
-  {id:"grc",name:"Green",color:"#306030",cat:"Concrete"},{id:"cyc",name:"Cyan",color:"#207070",cat:"Concrete"},
-  {id:"lbc",name:"Light Blue",color:"#3080C0",cat:"Concrete"},{id:"blc",name:"Blue",color:"#2030A0",cat:"Concrete"},
-  {id:"puc",name:"Purple",color:"#602080",cat:"Concrete"},{id:"mac",name:"Magenta",color:"#A02080",cat:"Concrete"},
-  {id:"pic",name:"Pink",color:"#D060A0",cat:"Concrete"},{id:"brc",name:"Brown",color:"#6A4020",cat:"Concrete"},
-  {id:"ww",name:"White Wool",color:"#F0F0F0",cat:"Wool"},{id:"rw",name:"Red Wool",color:"#C03030",cat:"Wool"},
-  {id:"bw",name:"Blue Wool",color:"#3040B0",cat:"Wool"},{id:"gw",name:"Green Wool",color:"#408030",cat:"Wool"},
-  {id:"yw",name:"Yellow Wool",color:"#D0C040",cat:"Wool"},{id:"bkw",name:"Black Wool",color:"#222222",cat:"Wool"},
-  {id:"ow",name:"Orange Wool",color:"#D07030",cat:"Wool"},{id:"pw",name:"Purple Wool",color:"#702090",cat:"Wool"},
-  {id:"cyw",name:"Cyan Wool",color:"#208080",cat:"Wool"},{id:"piw",name:"Pink Wool",color:"#E080A0",cat:"Wool"},
-  {id:"terracotta",name:"Terracotta",color:"#9C5E45",cat:"Terracotta"},{id:"wt",name:"White",color:"#D4C8B8",cat:"Terracotta"},
-  {id:"rt",name:"Red",color:"#8A3828",cat:"Terracotta"},{id:"ot",name:"Orange",color:"#A05828",cat:"Terracotta"},
-  {id:"yt",name:"Yellow",color:"#C09848",cat:"Terracotta"},{id:"brt",name:"Brown",color:"#603828",cat:"Terracotta"},
-  {id:"grt",name:"Green",color:"#485828",cat:"Terracotta"},{id:"cyt",name:"Cyan",color:"#487070",cat:"Terracotta"},
-  {id:"blt",name:"Blue",color:"#4A4878",cat:"Terracotta"},{id:"put",name:"Purple",color:"#703860",cat:"Terracotta"},
+// ─── NATURAL ───
+{id:"stone",name:"Stone",color:"#7A7A7A",cat:"Natural",r:"none"},
+{id:"granite",name:"Granite",color:"#9E6B5C",cat:"Natural",r:"none"},
+{id:"polished_granite",name:"Polished Granite",color:"#B07866",cat:"Natural",r:"none"},
+{id:"diorite",name:"Diorite",color:"#C0C0C0",cat:"Natural",r:"none"},
+{id:"polished_diorite",name:"Polished Diorite",color:"#D0D0D0",cat:"Natural",r:"none"},
+{id:"andesite",name:"Andesite",color:"#7A7A7A",cat:"Natural",r:"none"},
+{id:"polished_andesite",name:"Polished Andesite",color:"#8A8A8A",cat:"Natural",r:"none"},
+{id:"deepslate",name:"Deepslate",color:"#404050",cat:"Natural",r:"pillar"},
+{id:"tuff",name:"Tuff",color:"#6A6A58",cat:"Natural",r:"none"},
+{id:"calcite",name:"Calcite",color:"#D8D8D0",cat:"Natural",r:"none"},
+{id:"dripstone_block",name:"Dripstone Block",color:"#9A7060",cat:"Natural",r:"none"},
+{id:"dirt",name:"Dirt",color:"#866043",cat:"Natural",r:"none"},
+{id:"grass_block",name:"Grass Block",color:"#5D8C2E",cat:"Natural",r:"none"},
+{id:"podzol",name:"Podzol",color:"#6A4020",cat:"Natural",r:"none"},
+{id:"mycelium",name:"Mycelium",color:"#7A6878",cat:"Natural",r:"none"},
+{id:"mud",name:"Mud",color:"#4A3828",cat:"Natural",r:"none"},
+{id:"clay",name:"Clay",color:"#9AA3B2",cat:"Natural",r:"none"},
+{id:"sand",name:"Sand",color:"#DDD09B",cat:"Natural",r:"none"},
+{id:"red_sand",name:"Red Sand",color:"#BE6020",cat:"Natural",r:"none"},
+{id:"gravel",name:"Gravel",color:"#908080",cat:"Natural",r:"none"},
+{id:"snow_block",name:"Snow Block",color:"#F0F8FF",cat:"Natural",r:"none"},
+{id:"ice",name:"Ice",color:"#A0C8FF",cat:"Natural",r:"none"},
+{id:"packed_ice",name:"Packed Ice",color:"#80A8FF",cat:"Natural",r:"none"},
+{id:"blue_ice",name:"Blue Ice",color:"#5080F0",cat:"Natural",r:"none"},
+{id:"netherrack",name:"Netherrack",color:"#7A2020",cat:"Natural",r:"none"},
+{id:"soul_sand",name:"Soul Sand",color:"#4A3828",cat:"Natural",r:"none"},
+{id:"soul_soil",name:"Soul Soil",color:"#3A2818",cat:"Natural",r:"none"},
+{id:"end_stone",name:"End Stone",color:"#DDDDA0",cat:"Natural",r:"none"},
+{id:"obsidian",name:"Obsidian",color:"#1A0B2E",cat:"Natural",r:"none"},
+{id:"crying_obsidian",name:"Crying Obsidian",color:"#2A0A4A",cat:"Natural",r:"none"},
+{id:"bedrock",name:"Bedrock",color:"#3C3C3C",cat:"Natural",r:"none"},
+{id:"moss_block",name:"Moss Block",color:"#406030",cat:"Natural",r:"none"},
+{id:"rooted_dirt",name:"Rooted Dirt",color:"#7A5030",cat:"Natural",r:"none"},
+// ─── ORES ───
+{id:"coal_ore",name:"Coal Ore",color:"#525252",cat:"Ores",r:"none"},
+{id:"iron_ore",name:"Iron Ore",color:"#877065",cat:"Ores",r:"none"},
+{id:"copper_ore",name:"Copper Ore",color:"#8A5A40",cat:"Ores",r:"none"},
+{id:"gold_ore",name:"Gold Ore",color:"#907030",cat:"Ores",r:"none"},
+{id:"redstone_ore",name:"Redstone Ore",color:"#7A2020",cat:"Ores",r:"none"},
+{id:"emerald_ore",name:"Emerald Ore",color:"#3A7A4A",cat:"Ores",r:"none"},
+{id:"lapis_ore",name:"Lapis Ore",color:"#2840A0",cat:"Ores",r:"none"},
+{id:"diamond_ore",name:"Diamond Ore",color:"#4A8A9A",cat:"Ores",r:"none"},
+{id:"nether_gold_ore",name:"Nether Gold Ore",color:"#906020",cat:"Ores",r:"none"},
+{id:"nether_quartz_ore",name:"Nether Quartz Ore",color:"#906060",cat:"Ores",r:"none"},
+{id:"ancient_debris",name:"Ancient Debris",color:"#5A3828",cat:"Ores",r:"none"},
+{id:"deepslate_coal_ore",name:"Deepslate Coal Ore",color:"#484848",cat:"Ores",r:"none"},
+{id:"deepslate_iron_ore",name:"Deepslate Iron Ore",color:"#706860",cat:"Ores",r:"none"},
+{id:"deepslate_gold_ore",name:"Deepslate Gold Ore",color:"#706030",cat:"Ores",r:"none"},
+{id:"deepslate_diamond_ore",name:"Deepslate Diamond Ore",color:"#407880",cat:"Ores",r:"none"},
+{id:"deepslate_emerald_ore",name:"Deepslate Emerald Ore",color:"#306840",cat:"Ores",r:"none"},
+{id:"deepslate_lapis_ore",name:"Deepslate Lapis Ore",color:"#203880",cat:"Ores",r:"none"},
+{id:"deepslate_redstone_ore",name:"Deepslate Redstone Ore",color:"#601818",cat:"Ores",r:"none"},
+{id:"deepslate_copper_ore",name:"Deepslate Copper Ore",color:"#705040",cat:"Ores",r:"none"},
+// ─── ORE BLOCKS ───
+{id:"coal_block",name:"Coal Block",color:"#1A1A1A",cat:"Ore Blocks",r:"none"},
+{id:"iron_block",name:"Iron Block",color:"#D0D0D0",cat:"Ore Blocks",r:"none"},
+{id:"copper_block",name:"Copper Block",color:"#C07050",cat:"Ore Blocks",r:"none"},
+{id:"gold_block",name:"Gold Block",color:"#E8C030",cat:"Ore Blocks",r:"none"},
+{id:"diamond_block",name:"Diamond Block",color:"#60D0D0",cat:"Ore Blocks",r:"none"},
+{id:"emerald_block",name:"Emerald Block",color:"#30C050",cat:"Ore Blocks",r:"none"},
+{id:"lapis_block",name:"Lapis Block",color:"#2840A0",cat:"Ore Blocks",r:"none"},
+{id:"redstone_block",name:"Redstone Block",color:"#C02020",cat:"Ore Blocks",r:"none"},
+{id:"netherite_block",name:"Netherite Block",color:"#2A2228",cat:"Ore Blocks",r:"none"},
+{id:"quartz_block",name:"Quartz Block",color:"#E8E0D0",cat:"Ore Blocks",r:"none"},
+{id:"quartz_pillar",name:"Quartz Pillar",color:"#E0D8C0",cat:"Ore Blocks",r:"pillar"},
+{id:"amethyst_block",name:"Amethyst Block",color:"#8060C0",cat:"Ore Blocks",r:"none"},
+// ─── OAK WOOD ───
+{id:"oak_log",name:"Oak Log",color:"#7A5C3A",cat:"Oak",r:"axis"},
+{id:"oak_wood",name:"Oak Wood",color:"#6A4C2A",cat:"Oak",r:"axis"},
+{id:"stripped_oak_log",name:"Stripped Oak Log",color:"#C09060",cat:"Oak",r:"axis"},
+{id:"oak_planks",name:"Oak Planks",color:"#B08050",cat:"Oak",r:"none"},
+{id:"oak_slab",name:"Oak Slab",color:"#B08050",cat:"Oak",r:"slab"},
+{id:"oak_stairs",name:"Oak Stairs",color:"#B08050",cat:"Oak",r:"stairs"},
+{id:"oak_fence",name:"Oak Fence",color:"#A07040",cat:"Oak",r:"none"},
+{id:"oak_fence_gate",name:"Oak Fence Gate",color:"#A07040",cat:"Oak",r:"face"},
+{id:"oak_door",name:"Oak Door",color:"#A07040",cat:"Oak",r:"door"},
+{id:"oak_trapdoor",name:"Oak Trapdoor",color:"#A07040",cat:"Oak",r:"trapdoor"},
+{id:"oak_pressure_plate",name:"Oak Pressure Plate",color:"#B08050",cat:"Oak",r:"none"},
+// ─── SPRUCE WOOD ───
+{id:"spruce_log",name:"Spruce Log",color:"#3D2E1A",cat:"Spruce",r:"axis"},
+{id:"spruce_wood",name:"Spruce Wood",color:"#302418",cat:"Spruce",r:"axis"},
+{id:"stripped_spruce_log",name:"Stripped Spruce Log",color:"#705030",cat:"Spruce",r:"axis"},
+{id:"spruce_planks",name:"Spruce Planks",color:"#6B4A2A",cat:"Spruce",r:"none"},
+{id:"spruce_slab",name:"Spruce Slab",color:"#6B4A2A",cat:"Spruce",r:"slab"},
+{id:"spruce_stairs",name:"Spruce Stairs",color:"#6B4A2A",cat:"Spruce",r:"stairs"},
+{id:"spruce_fence",name:"Spruce Fence",color:"#5A3A1A",cat:"Spruce",r:"none"},
+{id:"spruce_door",name:"Spruce Door",color:"#5A3A1A",cat:"Spruce",r:"door"},
+{id:"spruce_trapdoor",name:"Spruce Trapdoor",color:"#5A3A1A",cat:"Spruce",r:"trapdoor"},
+// ─── BIRCH WOOD ───
+{id:"birch_log",name:"Birch Log",color:"#C8C090",cat:"Birch",r:"axis"},
+{id:"birch_planks",name:"Birch Planks",color:"#D4C285",cat:"Birch",r:"none"},
+{id:"birch_slab",name:"Birch Slab",color:"#D4C285",cat:"Birch",r:"slab"},
+{id:"birch_stairs",name:"Birch Stairs",color:"#D4C285",cat:"Birch",r:"stairs"},
+{id:"birch_fence",name:"Birch Fence",color:"#C4B275",cat:"Birch",r:"none"},
+{id:"birch_door",name:"Birch Door",color:"#C4B275",cat:"Birch",r:"door"},
+{id:"birch_trapdoor",name:"Birch Trapdoor",color:"#C4B275",cat:"Birch",r:"trapdoor"},
+// ─── JUNGLE WOOD ───
+{id:"jungle_log",name:"Jungle Log",color:"#7A5028",cat:"Jungle",r:"axis"},
+{id:"jungle_planks",name:"Jungle Planks",color:"#A0703A",cat:"Jungle",r:"none"},
+{id:"jungle_slab",name:"Jungle Slab",color:"#A0703A",cat:"Jungle",r:"slab"},
+{id:"jungle_stairs",name:"Jungle Stairs",color:"#A0703A",cat:"Jungle",r:"stairs"},
+{id:"jungle_door",name:"Jungle Door",color:"#A0703A",cat:"Jungle",r:"door"},
+{id:"jungle_trapdoor",name:"Jungle Trapdoor",color:"#A0703A",cat:"Jungle",r:"trapdoor"},
+// ─── ACACIA WOOD ───
+{id:"acacia_log",name:"Acacia Log",color:"#AA5822",cat:"Acacia",r:"axis"},
+{id:"acacia_planks",name:"Acacia Planks",color:"#B86030",cat:"Acacia",r:"none"},
+{id:"acacia_slab",name:"Acacia Slab",color:"#B86030",cat:"Acacia",r:"slab"},
+{id:"acacia_stairs",name:"Acacia Stairs",color:"#B86030",cat:"Acacia",r:"stairs"},
+{id:"acacia_door",name:"Acacia Door",color:"#A85020",cat:"Acacia",r:"door"},
+{id:"acacia_trapdoor",name:"Acacia Trapdoor",color:"#A85020",cat:"Acacia",r:"trapdoor"},
+// ─── DARK OAK WOOD ───
+{id:"dark_oak_log",name:"Dark Oak Log",color:"#3D2A10",cat:"Dark Oak",r:"axis"},
+{id:"dark_oak_planks",name:"Dark Oak Planks",color:"#4A3018",cat:"Dark Oak",r:"none"},
+{id:"dark_oak_slab",name:"Dark Oak Slab",color:"#4A3018",cat:"Dark Oak",r:"slab"},
+{id:"dark_oak_stairs",name:"Dark Oak Stairs",color:"#4A3018",cat:"Dark Oak",r:"stairs"},
+{id:"dark_oak_door",name:"Dark Oak Door",color:"#3A2010",cat:"Dark Oak",r:"door"},
+{id:"dark_oak_trapdoor",name:"Dark Oak Trapdoor",color:"#3A2010",cat:"Dark Oak",r:"trapdoor"},
+// ─── MANGROVE WOOD ───
+{id:"mangrove_log",name:"Mangrove Log",color:"#6A2020",cat:"Mangrove",r:"axis"},
+{id:"mangrove_planks",name:"Mangrove Planks",color:"#882828",cat:"Mangrove",r:"none"},
+{id:"mangrove_slab",name:"Mangrove Slab",color:"#882828",cat:"Mangrove",r:"slab"},
+{id:"mangrove_stairs",name:"Mangrove Stairs",color:"#882828",cat:"Mangrove",r:"stairs"},
+{id:"mangrove_door",name:"Mangrove Door",color:"#782020",cat:"Mangrove",r:"door"},
+{id:"mangrove_trapdoor",name:"Mangrove Trapdoor",color:"#782020",cat:"Mangrove",r:"trapdoor"},
+// ─── CHERRY WOOD ───
+{id:"cherry_log",name:"Cherry Log",color:"#E8A0C0",cat:"Cherry",r:"axis"},
+{id:"cherry_planks",name:"Cherry Planks",color:"#F0B8C8",cat:"Cherry",r:"none"},
+{id:"cherry_slab",name:"Cherry Slab",color:"#F0B8C8",cat:"Cherry",r:"slab"},
+{id:"cherry_stairs",name:"Cherry Stairs",color:"#F0B8C8",cat:"Cherry",r:"stairs"},
+{id:"cherry_door",name:"Cherry Door",color:"#E0A8B8",cat:"Cherry",r:"door"},
+{id:"cherry_trapdoor",name:"Cherry Trapdoor",color:"#E0A8B8",cat:"Cherry",r:"trapdoor"},
+// ─── BAMBOO ───
+{id:"bamboo_block",name:"Bamboo Block",color:"#7A9020",cat:"Bamboo",r:"axis"},
+{id:"bamboo_planks",name:"Bamboo Planks",color:"#C0B050",cat:"Bamboo",r:"none"},
+{id:"bamboo_slab",name:"Bamboo Slab",color:"#C0B050",cat:"Bamboo",r:"slab"},
+{id:"bamboo_stairs",name:"Bamboo Stairs",color:"#C0B050",cat:"Bamboo",r:"stairs"},
+// ─── CRIMSON / WARPED (Nether Wood) ───
+{id:"crimson_stem",name:"Crimson Stem",color:"#8A1818",cat:"Nether Wood",r:"axis"},
+{id:"crimson_planks",name:"Crimson Planks",color:"#7A1010",cat:"Nether Wood",r:"none"},
+{id:"crimson_slab",name:"Crimson Slab",color:"#7A1010",cat:"Nether Wood",r:"slab"},
+{id:"crimson_stairs",name:"Crimson Stairs",color:"#7A1010",cat:"Nether Wood",r:"stairs"},
+{id:"crimson_door",name:"Crimson Door",color:"#6A0808",cat:"Nether Wood",r:"door"},
+{id:"crimson_trapdoor",name:"Crimson Trapdoor",color:"#6A0808",cat:"Nether Wood",r:"trapdoor"},
+{id:"warped_stem",name:"Warped Stem",color:"#187868",cat:"Nether Wood",r:"axis"},
+{id:"warped_planks",name:"Warped Planks",color:"#106858",cat:"Nether Wood",r:"none"},
+{id:"warped_slab",name:"Warped Slab",color:"#106858",cat:"Nether Wood",r:"slab"},
+{id:"warped_stairs",name:"Warped Stairs",color:"#106858",cat:"Nether Wood",r:"stairs"},
+{id:"warped_door",name:"Warped Door",color:"#085848",cat:"Nether Wood",r:"door"},
+{id:"warped_trapdoor",name:"Warped Trapdoor",color:"#085848",cat:"Nether Wood",r:"trapdoor"},
+// ─── STONE & BRICK ───
+{id:"cobblestone",name:"Cobblestone",color:"#636363",cat:"Stone & Brick",r:"none"},
+{id:"mossy_cobblestone",name:"Mossy Cobblestone",color:"#506050",cat:"Stone & Brick",r:"none"},
+{id:"cobblestone_slab",name:"Cobblestone Slab",color:"#636363",cat:"Stone & Brick",r:"slab"},
+{id:"cobblestone_stairs",name:"Cobblestone Stairs",color:"#636363",cat:"Stone & Brick",r:"stairs"},
+{id:"stone_bricks",name:"Stone Bricks",color:"#6A6A6A",cat:"Stone & Brick",r:"none"},
+{id:"mossy_stone_bricks",name:"Mossy Stone Bricks",color:"#5A7050",cat:"Stone & Brick",r:"none"},
+{id:"cracked_stone_bricks",name:"Cracked Stone Bricks",color:"#5C5C5C",cat:"Stone & Brick",r:"none"},
+{id:"chiseled_stone_bricks",name:"Chiseled Stone Bricks",color:"#727272",cat:"Stone & Brick",r:"none"},
+{id:"stone_brick_slab",name:"Stone Brick Slab",color:"#6A6A6A",cat:"Stone & Brick",r:"slab"},
+{id:"stone_brick_stairs",name:"Stone Brick Stairs",color:"#6A6A6A",cat:"Stone & Brick",r:"stairs"},
+{id:"bricks",name:"Bricks",color:"#9C4A3A",cat:"Stone & Brick",r:"none"},
+{id:"brick_slab",name:"Brick Slab",color:"#9C4A3A",cat:"Stone & Brick",r:"slab"},
+{id:"brick_stairs",name:"Brick Stairs",color:"#9C4A3A",cat:"Stone & Brick",r:"stairs"},
+{id:"smooth_stone",name:"Smooth Stone",color:"#909090",cat:"Stone & Brick",r:"none"},
+{id:"smooth_stone_slab",name:"Smooth Stone Slab",color:"#909090",cat:"Stone & Brick",r:"slab"},
+{id:"sandstone",name:"Sandstone",color:"#C8B870",cat:"Stone & Brick",r:"none"},
+{id:"smooth_sandstone",name:"Smooth Sandstone",color:"#D0C080",cat:"Stone & Brick",r:"none"},
+{id:"sandstone_slab",name:"Sandstone Slab",color:"#C8B870",cat:"Stone & Brick",r:"slab"},
+{id:"sandstone_stairs",name:"Sandstone Stairs",color:"#C8B870",cat:"Stone & Brick",r:"stairs"},
+{id:"red_sandstone",name:"Red Sandstone",color:"#A05830",cat:"Stone & Brick",r:"none"},
+{id:"red_sandstone_slab",name:"Red Sandstone Slab",color:"#A05830",cat:"Stone & Brick",r:"slab"},
+{id:"red_sandstone_stairs",name:"Red Sandstone Stairs",color:"#A05830",cat:"Stone & Brick",r:"stairs"},
+{id:"nether_bricks",name:"Nether Bricks",color:"#3A1818",cat:"Stone & Brick",r:"none"},
+{id:"red_nether_bricks",name:"Red Nether Bricks",color:"#6A1010",cat:"Stone & Brick",r:"none"},
+{id:"nether_brick_slab",name:"Nether Brick Slab",color:"#3A1818",cat:"Stone & Brick",r:"slab"},
+{id:"nether_brick_stairs",name:"Nether Brick Stairs",color:"#3A1818",cat:"Stone & Brick",r:"stairs"},
+{id:"prismarine",name:"Prismarine",color:"#4A8878",cat:"Stone & Brick",r:"none"},
+{id:"dark_prismarine",name:"Dark Prismarine",color:"#2A5848",cat:"Stone & Brick",r:"none"},
+{id:"prismarine_bricks",name:"Prismarine Bricks",color:"#58A898",cat:"Stone & Brick",r:"none"},
+{id:"prismarine_slab",name:"Prismarine Slab",color:"#4A8878",cat:"Stone & Brick",r:"slab"},
+{id:"prismarine_stairs",name:"Prismarine Stairs",color:"#4A8878",cat:"Stone & Brick",r:"stairs"},
+{id:"purpur_block",name:"Purpur Block",color:"#A070A0",cat:"Stone & Brick",r:"none"},
+{id:"purpur_pillar",name:"Purpur Pillar",color:"#A870A8",cat:"Stone & Brick",r:"pillar"},
+{id:"purpur_slab",name:"Purpur Slab",color:"#A070A0",cat:"Stone & Brick",r:"slab"},
+{id:"purpur_stairs",name:"Purpur Stairs",color:"#A070A0",cat:"Stone & Brick",r:"stairs"},
+{id:"blackstone",name:"Blackstone",color:"#252028",cat:"Stone & Brick",r:"none"},
+{id:"polished_blackstone",name:"Polished Blackstone",color:"#302838",cat:"Stone & Brick",r:"none"},
+{id:"polished_blackstone_bricks",name:"Polished Blackstone Bricks",color:"#282030",cat:"Stone & Brick",r:"none"},
+{id:"blackstone_slab",name:"Blackstone Slab",color:"#252028",cat:"Stone & Brick",r:"slab"},
+{id:"blackstone_stairs",name:"Blackstone Stairs",color:"#252028",cat:"Stone & Brick",r:"stairs"},
+{id:"cobbled_deepslate",name:"Cobbled Deepslate",color:"#383848",cat:"Stone & Brick",r:"none"},
+{id:"polished_deepslate",name:"Polished Deepslate",color:"#404058",cat:"Stone & Brick",r:"none"},
+{id:"deepslate_bricks",name:"Deepslate Bricks",color:"#383850",cat:"Stone & Brick",r:"none"},
+{id:"deepslate_tiles",name:"Deepslate Tiles",color:"#303048",cat:"Stone & Brick",r:"none"},
+{id:"deepslate_brick_slab",name:"Deepslate Brick Slab",color:"#383850",cat:"Stone & Brick",r:"slab"},
+{id:"deepslate_brick_stairs",name:"Deepslate Brick Stairs",color:"#383850",cat:"Stone & Brick",r:"stairs"},
+{id:"tuff_slab",name:"Tuff Slab",color:"#6A6A58",cat:"Stone & Brick",r:"slab"},
+{id:"tuff_stairs",name:"Tuff Stairs",color:"#6A6A58",cat:"Stone & Brick",r:"stairs"},
+{id:"mud_bricks",name:"Mud Bricks",color:"#8A6848",cat:"Stone & Brick",r:"none"},
+{id:"mud_brick_slab",name:"Mud Brick Slab",color:"#8A6848",cat:"Stone & Brick",r:"slab"},
+{id:"mud_brick_stairs",name:"Mud Brick Stairs",color:"#8A6848",cat:"Stone & Brick",r:"stairs"},
+// ─── CONCRETE ───
+{id:"wc",name:"White Concrete",color:"#E8E8E8",cat:"Concrete",r:"none"},
+{id:"lgc",name:"Light Gray Concrete",color:"#9A9A9A",cat:"Concrete",r:"none"},
+{id:"gc",name:"Gray Concrete",color:"#606060",cat:"Concrete",r:"none"},
+{id:"bkc",name:"Black Concrete",color:"#181818",cat:"Concrete",r:"none"},
+{id:"rc",name:"Red Concrete",color:"#A02020",cat:"Concrete",r:"none"},
+{id:"oc",name:"Orange Concrete",color:"#D06010",cat:"Concrete",r:"none"},
+{id:"yc",name:"Yellow Concrete",color:"#D0C020",cat:"Concrete",r:"none"},
+{id:"lic",name:"Lime Concrete",color:"#50A020",cat:"Concrete",r:"none"},
+{id:"grc",name:"Green Concrete",color:"#306030",cat:"Concrete",r:"none"},
+{id:"cyc",name:"Cyan Concrete",color:"#207070",cat:"Concrete",r:"none"},
+{id:"lbc",name:"Light Blue Concrete",color:"#3080C0",cat:"Concrete",r:"none"},
+{id:"blc",name:"Blue Concrete",color:"#2030A0",cat:"Concrete",r:"none"},
+{id:"puc",name:"Purple Concrete",color:"#602080",cat:"Concrete",r:"none"},
+{id:"mac",name:"Magenta Concrete",color:"#A02080",cat:"Concrete",r:"none"},
+{id:"pic",name:"Pink Concrete",color:"#D060A0",cat:"Concrete",r:"none"},
+{id:"brc",name:"Brown Concrete",color:"#6A4020",cat:"Concrete",r:"none"},
+// ─── CONCRETE POWDER ───
+{id:"wcp",name:"White Powder",color:"#F0F0E0",cat:"Concrete Powder",r:"none"},
+{id:"lgcp",name:"Light Gray Powder",color:"#AAAAAA",cat:"Concrete Powder",r:"none"},
+{id:"gcp",name:"Gray Powder",color:"#707070",cat:"Concrete Powder",r:"none"},
+{id:"bkcp",name:"Black Powder",color:"#282828",cat:"Concrete Powder",r:"none"},
+{id:"rcp",name:"Red Powder",color:"#B03030",cat:"Concrete Powder",r:"none"},
+{id:"ocp",name:"Orange Powder",color:"#E07020",cat:"Concrete Powder",r:"none"},
+{id:"ycp",name:"Yellow Powder",color:"#E0D030",cat:"Concrete Powder",r:"none"},
+{id:"licp",name:"Lime Powder",color:"#60B030",cat:"Concrete Powder",r:"none"},
+{id:"grcp",name:"Green Powder",color:"#407040",cat:"Concrete Powder",r:"none"},
+{id:"cycp",name:"Cyan Powder",color:"#308080",cat:"Concrete Powder",r:"none"},
+{id:"lbcp",name:"Light Blue Powder",color:"#4090D0",cat:"Concrete Powder",r:"none"},
+{id:"blcp",name:"Blue Powder",color:"#3040B0",cat:"Concrete Powder",r:"none"},
+{id:"pucp",name:"Purple Powder",color:"#702090",cat:"Concrete Powder",r:"none"},
+{id:"macp",name:"Magenta Powder",color:"#B03090",cat:"Concrete Powder",r:"none"},
+{id:"picp",name:"Pink Powder",color:"#E070B0",cat:"Concrete Powder",r:"none"},
+{id:"brcp",name:"Brown Powder",color:"#7A5030",cat:"Concrete Powder",r:"none"},
+// ─── TERRACOTTA ───
+{id:"terracotta",name:"Terracotta",color:"#9C5E45",cat:"Terracotta",r:"none"},
+{id:"wt",name:"White Terracotta",color:"#D4C8B8",cat:"Terracotta",r:"none"},
+{id:"rt",name:"Red Terracotta",color:"#8A3828",cat:"Terracotta",r:"none"},
+{id:"ot",name:"Orange Terracotta",color:"#A05828",cat:"Terracotta",r:"none"},
+{id:"yt",name:"Yellow Terracotta",color:"#C09848",cat:"Terracotta",r:"none"},
+{id:"brt",name:"Brown Terracotta",color:"#603828",cat:"Terracotta",r:"none"},
+{id:"grt",name:"Green Terracotta",color:"#485828",cat:"Terracotta",r:"none"},
+{id:"cyt",name:"Cyan Terracotta",color:"#487070",cat:"Terracotta",r:"none"},
+{id:"blt",name:"Blue Terracotta",color:"#4A4878",cat:"Terracotta",r:"none"},
+{id:"put",name:"Purple Terracotta",color:"#703860",cat:"Terracotta",r:"none"},
+{id:"lt",name:"Light Gray Terracotta",color:"#987060",cat:"Terracotta",r:"none"},
+{id:"gt",name:"Gray Terracotta",color:"#706050",cat:"Terracotta",r:"none"},
+{id:"bkt",name:"Black Terracotta",color:"#3A2820",cat:"Terracotta",r:"none"},
+{id:"lbt",name:"Light Blue Terracotta",color:"#707890",cat:"Terracotta",r:"none"},
+{id:"pit",name:"Pink Terracotta",color:"#A07070",cat:"Terracotta",r:"none"},
+{id:"lit",name:"Lime Terracotta",color:"#607040",cat:"Terracotta",r:"none"},
+{id:"mat",name:"Magenta Terracotta",color:"#904068",cat:"Terracotta",r:"none"},
+// ─── GLAZED TERRACOTTA ───
+{id:"wgt",name:"White Glazed",color:"#E0E8F0",cat:"Glazed Terracotta",r:"face",note:"Faces opposite player"},
+{id:"rgt",name:"Red Glazed",color:"#C04030",cat:"Glazed Terracotta",r:"face",note:"Faces opposite player"},
+{id:"ogt",name:"Orange Glazed",color:"#E08020",cat:"Glazed Terracotta",r:"face",note:"Faces opposite player"},
+{id:"ygt",name:"Yellow Glazed",color:"#E0D040",cat:"Glazed Terracotta",r:"face",note:"Faces opposite player"},
+{id:"grgt",name:"Green Glazed",color:"#507840",cat:"Glazed Terracotta",r:"face",note:"Faces opposite player"},
+{id:"cygt",name:"Cyan Glazed",color:"#40A0A0",cat:"Glazed Terracotta",r:"face",note:"Faces opposite player"},
+{id:"blgt",name:"Blue Glazed",color:"#3040C0",cat:"Glazed Terracotta",r:"face",note:"Faces opposite player"},
+{id:"pugt",name:"Purple Glazed",color:"#8030A0",cat:"Glazed Terracotta",r:"face",note:"Faces opposite player"},
+{id:"pigt",name:"Pink Glazed",color:"#E080A8",cat:"Glazed Terracotta",r:"face",note:"Faces opposite player"},
+{id:"bkgt",name:"Black Glazed",color:"#282830",cat:"Glazed Terracotta",r:"face",note:"Faces opposite player"},
+// ─── WOOL ───
+{id:"ww",name:"White Wool",color:"#F0F0F0",cat:"Wool",r:"none"},
+{id:"rw",name:"Red Wool",color:"#C03030",cat:"Wool",r:"none"},
+{id:"bw",name:"Blue Wool",color:"#3040B0",cat:"Wool",r:"none"},
+{id:"gw",name:"Green Wool",color:"#408030",cat:"Wool",r:"none"},
+{id:"yw",name:"Yellow Wool",color:"#D0C040",cat:"Wool",r:"none"},
+{id:"bkw",name:"Black Wool",color:"#222222",cat:"Wool",r:"none"},
+{id:"ow",name:"Orange Wool",color:"#D07030",cat:"Wool",r:"none"},
+{id:"pw",name:"Purple Wool",color:"#702090",cat:"Wool",r:"none"},
+{id:"cyw",name:"Cyan Wool",color:"#208080",cat:"Wool",r:"none"},
+{id:"piw",name:"Pink Wool",color:"#E080A0",cat:"Wool",r:"none"},
+{id:"lgw",name:"Light Gray Wool",color:"#A0A0A0",cat:"Wool",r:"none"},
+{id:"grw",name:"Green Wool",color:"#3A6830",cat:"Wool",r:"none"},
+{id:"liw",name:"Lime Wool",color:"#60C030",cat:"Wool",r:"none"},
+{id:"lbw",name:"Light Blue Wool",color:"#4090C0",cat:"Wool",r:"none"},
+{id:"maw",name:"Magenta Wool",color:"#C04090",cat:"Wool",r:"none"},
+{id:"brw",name:"Brown Wool",color:"#7A5030",cat:"Wool",r:"none"},
+// ─── GLASS ───
+{id:"glass",name:"Glass",color:"#90D0E8",cat:"Glass",r:"none"},
+{id:"tinted_glass",name:"Tinted Glass",color:"#404850",cat:"Glass",r:"none"},
+{id:"white_glass",name:"White Stained Glass",color:"#E8E8F8",cat:"Glass",r:"none"},
+{id:"red_glass",name:"Red Stained Glass",color:"#C04040",cat:"Glass",r:"none"},
+{id:"orange_glass",name:"Orange Stained Glass",color:"#D07020",cat:"Glass",r:"none"},
+{id:"yellow_glass",name:"Yellow Stained Glass",color:"#D0C020",cat:"Glass",r:"none"},
+{id:"green_glass",name:"Green Stained Glass",color:"#408030",cat:"Glass",r:"none"},
+{id:"cyan_glass",name:"Cyan Stained Glass",color:"#208080",cat:"Glass",r:"none"},
+{id:"blue_glass",name:"Blue Stained Glass",color:"#2040C0",cat:"Glass",r:"none"},
+{id:"purple_glass",name:"Purple Stained Glass",color:"#7020A0",cat:"Glass",r:"none"},
+{id:"pink_glass",name:"Pink Stained Glass",color:"#E060A0",cat:"Glass",r:"none"},
+{id:"magenta_glass",name:"Magenta Stained Glass",color:"#B030A0",cat:"Glass",r:"none"},
+{id:"lime_glass",name:"Lime Stained Glass",color:"#50B020",cat:"Glass",r:"none"},
+{id:"brown_glass",name:"Brown Stained Glass",color:"#7A5030",cat:"Glass",r:"none"},
+{id:"black_glass",name:"Black Stained Glass",color:"#181820",cat:"Glass",r:"none"},
+// ─── FUNCTIONAL ───
+{id:"crafting_table",name:"Crafting Table",color:"#8A4020",cat:"Functional",r:"none"},
+{id:"furnace",name:"Furnace",color:"#5A5050",cat:"Functional",r:"face"},
+{id:"blast_furnace",name:"Blast Furnace",color:"#505060",cat:"Functional",r:"face"},
+{id:"smoker",name:"Smoker",color:"#4A6050",cat:"Functional",r:"face"},
+{id:"stonecutter",name:"Stonecutter",color:"#707070",cat:"Functional",r:"face"},
+{id:"cartography_table",name:"Cartography Table",color:"#D0C890",cat:"Functional",r:"none"},
+{id:"fletching_table",name:"Fletching Table",color:"#C0A870",cat:"Functional",r:"none"},
+{id:"smithing_table",name:"Smithing Table",color:"#303848",cat:"Functional",r:"none"},
+{id:"loom",name:"Loom",color:"#C09860",cat:"Functional",r:"face"},
+{id:"barrel",name:"Barrel",color:"#A07030",cat:"Functional",r:"face6"},
+{id:"chest",name:"Chest",color:"#A07830",cat:"Functional",r:"face"},
+{id:"trapped_chest",name:"Trapped Chest",color:"#A06030",cat:"Functional",r:"face"},
+{id:"ender_chest",name:"Ender Chest",color:"#104040",cat:"Functional",r:"face"},
+{id:"anvil",name:"Anvil",color:"#505050",cat:"Functional",r:"face"},
+{id:"chipped_anvil",name:"Chipped Anvil",color:"#484848",cat:"Functional",r:"face"},
+{id:"damaged_anvil",name:"Damaged Anvil",color:"#404040",cat:"Functional",r:"face"},
+{id:"beacon",name:"Beacon",color:"#80E8E0",cat:"Functional",r:"none"},
+{id:"brewing_stand",name:"Brewing Stand",color:"#3A3430",cat:"Functional",r:"none"},
+{id:"enchanting_table",name:"Enchanting Table",color:"#480808",cat:"Functional",r:"none"},
+{id:"composter",name:"Composter",color:"#6A4820",cat:"Functional",r:"none"},
+{id:"jukebox",name:"Jukebox",color:"#6A3820",cat:"Functional",r:"none"},
+{id:"note_block",name:"Note Block",color:"#7A4A20",cat:"Functional",r:"none"},
+{id:"bell",name:"Bell",color:"#C0A020",cat:"Functional",r:"face",note:"Floor/ceiling/wall mount"},
+{id:"lodestone",name:"Lodestone",color:"#686880",cat:"Functional",r:"none"},
+{id:"respawn_anchor",name:"Respawn Anchor",color:"#4A2080",cat:"Functional",r:"none"},
+{id:"bookshelf",name:"Bookshelf",color:"#9A7040",cat:"Functional",r:"none"},
+{id:"grindstone",name:"Grindstone",color:"#707070",cat:"Functional",r:"face"},
+{id:"lectern",name:"Lectern",color:"#B09050",cat:"Functional",r:"face"},
+// ─── REDSTONE ───
+{id:"redstone_block",name:"Redstone Block",color:"#C02020",cat:"Redstone",r:"none"},
+{id:"redstone_lamp",name:"Redstone Lamp",color:"#6A4020",cat:"Redstone",r:"none"},
+{id:"redstone_torch",name:"Redstone Torch",color:"#C02020",cat:"Redstone",r:"face",note:"Wall or floor"},
+{id:"repeater",name:"Repeater",color:"#909090",cat:"Redstone",r:"face"},
+{id:"comparator",name:"Comparator",color:"#888888",cat:"Redstone",r:"face"},
+{id:"observer",name:"Observer",color:"#505058",cat:"Redstone",r:"face6",note:"Face detects, output opposite"},
+{id:"piston",name:"Piston",color:"#A09060",cat:"Redstone",r:"face6"},
+{id:"sticky_piston",name:"Sticky Piston",color:"#90A060",cat:"Redstone",r:"face6"},
+{id:"dispenser",name:"Dispenser",color:"#606060",cat:"Redstone",r:"face6"},
+{id:"dropper",name:"Dropper",color:"#585858",cat:"Redstone",r:"face6"},
+{id:"hopper",name:"Hopper",color:"#484848",cat:"Redstone",r:"face",note:"Cannot face up"},
+{id:"target_block",name:"Target Block",color:"#E0A0A0",cat:"Redstone",r:"none"},
+{id:"lever",name:"Lever",color:"#605040",cat:"Redstone",r:"face"},
+{id:"daylight_detector",name:"Daylight Detector",color:"#D0C890",cat:"Redstone",r:"none"},
+{id:"tripwire_hook",name:"Tripwire Hook",color:"#707060",cat:"Redstone",r:"face"},
+{id:"lightning_rod",name:"Lightning Rod",color:"#C09040",cat:"Redstone",r:"axis"},
+{id:"sculk_sensor",name:"Sculk Sensor",color:"#104848",cat:"Redstone",r:"none"},
+{id:"calibrated_sculk_sensor",name:"Calibrated Sculk Sensor",color:"#106060",cat:"Redstone",r:"face"},
+// ─── RAILS ───
+{id:"rail",name:"Rail",color:"#909070",cat:"Rails",r:"rail",note:"Auto-curves with neighbors"},
+{id:"powered_rail",name:"Powered Rail",color:"#C08020",cat:"Rails",r:"rail"},
+{id:"detector_rail",name:"Detector Rail",color:"#807060",cat:"Rails",r:"rail"},
+{id:"activator_rail",name:"Activator Rail",color:"#B07030",cat:"Rails",r:"rail"},
+// ─── NETHER ───
+{id:"magma_block",name:"Magma Block",color:"#8A3010",cat:"Nether",r:"none"},
+{id:"basalt",name:"Basalt",color:"#3C3C44",cat:"Nether",r:"pillar"},
+{id:"smooth_basalt",name:"Smooth Basalt",color:"#383840",cat:"Nether",r:"none"},
+{id:"glowstone",name:"Glowstone",color:"#E8C870",cat:"Nether",r:"none"},
+{id:"shroomlight",name:"Shroomlight",color:"#E8A040",cat:"Nether",r:"none"},
+{id:"crimson_nylium",name:"Crimson Nylium",color:"#8A1818",cat:"Nether",r:"none"},
+{id:"warped_nylium",name:"Warped Nylium",color:"#187868",cat:"Nether",r:"none"},
+{id:"nether_wart_block",name:"Nether Wart Block",color:"#701818",cat:"Nether",r:"none"},
+{id:"warped_wart_block",name:"Warped Wart Block",color:"#187858",cat:"Nether",r:"none"},
+{id:"chorus_plant",name:"Chorus Plant",color:"#6A4870",cat:"Nether",r:"multi"},
+{id:"chorus_flower",name:"Chorus Flower",color:"#8A60A0",cat:"Nether",r:"none"},
+// ─── NATURE ───
+{id:"oak_leaves",name:"Oak Leaves",color:"#3A6E2A",cat:"Nature",r:"none"},
+{id:"birch_leaves",name:"Birch Leaves",color:"#5A8A3A",cat:"Nature",r:"none"},
+{id:"spruce_leaves",name:"Spruce Leaves",color:"#2A5020",cat:"Nature",r:"none"},
+{id:"jungle_leaves",name:"Jungle Leaves",color:"#307820",cat:"Nature",r:"none"},
+{id:"acacia_leaves",name:"Acacia Leaves",color:"#508A30",cat:"Nature",r:"none"},
+{id:"dark_oak_leaves",name:"Dark Oak Leaves",color:"#285020",cat:"Nature",r:"none"},
+{id:"mangrove_leaves",name:"Mangrove Leaves",color:"#286820",cat:"Nature",r:"none"},
+{id:"cherry_leaves",name:"Cherry Leaves",color:"#F090B0",cat:"Nature",r:"none"},
+{id:"cactus",name:"Cactus",color:"#4A7A30",cat:"Nature",r:"none"},
+{id:"melon",name:"Melon",color:"#88AA30",cat:"Nature",r:"none"},
+{id:"pumpkin",name:"Pumpkin",color:"#D07020",cat:"Nature",r:"face"},
+{id:"jack_o_lantern",name:"Jack o Lantern",color:"#E08010",cat:"Nature",r:"face"},
+{id:"hay_bale",name:"Hay Bale",color:"#C0A830",cat:"Nature",r:"pillar"},
+{id:"bone_block",name:"Bone Block",color:"#E0E0C0",cat:"Nature",r:"pillar"},
+{id:"moss_carpet",name:"Moss Carpet",color:"#386028",cat:"Nature",r:"none"},
+// ─── LIGHT SOURCES ───
+{id:"sea_lantern",name:"Sea Lantern",color:"#90C8D0",cat:"Light",r:"none"},
+{id:"end_rod",name:"End Rod",color:"#F0E8D0",cat:"Light",r:"face6"},
+{id:"lantern",name:"Lantern",color:"#E0A040",cat:"Light",r:"none",note:"Hanging or standing"},
+{id:"soul_lantern",name:"Soul Lantern",color:"#40A0C0",cat:"Light",r:"none"},
+{id:"torch",name:"Torch",color:"#FFD060",cat:"Light",r:"face"},
+{id:"soul_torch",name:"Soul Torch",color:"#40D0E0",cat:"Light",r:"face"},
+{id:"campfire",name:"Campfire",color:"#E06020",cat:"Light",r:"face"},
+{id:"soul_campfire",name:"Soul Campfire",color:"#30A0C0",cat:"Light",r:"face"},
+{id:"copper_bulb",name:"Copper Bulb",color:"#C07050",cat:"Light",r:"none"},
+{id:"froglights_ochre",name:"Ochre Froglight",color:"#E0C860",cat:"Light",r:"axis"},
+{id:"froglights_verdant",name:"Verdant Froglight",color:"#70D070",cat:"Light",r:"axis"},
+{id:"froglights_pearlescent",name:"Pearlescent Froglight",color:"#E0A0E0",cat:"Light",r:"axis"},
+// ─── DECORATIVE ───
+{id:"chain",name:"Chain",color:"#606870",cat:"Decorative",r:"axis"},
+{id:"amethyst_cluster",name:"Amethyst Cluster",color:"#9070D0",cat:"Decorative",r:"face6"},
+{id:"budding_amethyst",name:"Budding Amethyst",color:"#7860B0",cat:"Decorative",r:"none"},
+{id:"coral_block_tube",name:"Tube Coral Block",color:"#2060C0",cat:"Decorative",r:"none"},
+{id:"coral_block_brain",name:"Brain Coral Block",color:"#E06080",cat:"Decorative",r:"none"},
+{id:"coral_block_bubble",name:"Bubble Coral Block",color:"#A020A0",cat:"Decorative",r:"none"},
+{id:"coral_block_fire",name:"Fire Coral Block",color:"#D02020",cat:"Decorative",r:"none"},
+{id:"coral_block_horn",name:"Horn Coral Block",color:"#D0C020",cat:"Decorative",r:"none"},
+{id:"pointed_dripstone_up",name:"Dripstone (Up)",color:"#9A7060",cat:"Decorative",r:"none",note:"Points upward"},
+{id:"pointed_dripstone_down",name:"Dripstone (Down)",color:"#9A7060",cat:"Decorative",r:"none",note:"Points downward"},
+// ─── SPECIAL / UTILITY ───
+{id:"tnt",name:"TNT",color:"#C03030",cat:"Special",r:"none"},
+{id:"sponge",name:"Sponge",color:"#C8C030",cat:"Special",r:"none"},
+{id:"wet_sponge",name:"Wet Sponge",color:"#A8A020",cat:"Special",r:"none"},
+{id:"water",name:"Water",color:"#2A50C0",cat:"Special",r:"none"},
+{id:"lava",name:"Lava",color:"#E05010",cat:"Special",r:"none"},
+{id:"scaffolding",name:"Scaffolding",color:"#C0A040",cat:"Special",r:"none"},
+{id:"powder_snow",name:"Powder Snow",color:"#E8F0FF",cat:"Special",r:"none"},
+{id:"cake",name:"Cake",color:"#F0D0B0",cat:"Special",r:"none"},
+{id:"bed_red",name:"Red Bed",color:"#C03030",cat:"Special",r:"face",note:"2-block orientation"},
+{id:"bed_blue",name:"Blue Bed",color:"#3040B0",cat:"Special",r:"face",note:"2-block orientation"},
+{id:"bed_white",name:"White Bed",color:"#F0F0F0",cat:"Special",r:"face",note:"2-block orientation"},
+{id:"iron_door",name:"Iron Door",color:"#C0C0C0",cat:"Special",r:"door"},
+{id:"iron_trapdoor",name:"Iron Trapdoor",color:"#C0C0C0",cat:"Special",r:"trapdoor"},
+{id:"iron_bars",name:"Iron Bars",color:"#A0A0A0",cat:"Special",r:"none"},
+// ─── WALLS ───
+{id:"cobblestone_wall",name:"Cobblestone Wall",color:"#636363",cat:"Walls",r:"multi"},
+{id:"mossy_cobblestone_wall",name:"Mossy Cobblestone Wall",color:"#506050",cat:"Walls",r:"multi"},
+{id:"stone_brick_wall",name:"Stone Brick Wall",color:"#6A6A6A",cat:"Walls",r:"multi"},
+{id:"mossy_stone_brick_wall",name:"Mossy Stone Brick Wall",color:"#5A7050",cat:"Walls",r:"multi"},
+{id:"brick_wall",name:"Brick Wall",color:"#9C4A3A",cat:"Walls",r:"multi"},
+{id:"sandstone_wall",name:"Sandstone Wall",color:"#C8B870",cat:"Walls",r:"multi"},
+{id:"red_sandstone_wall",name:"Red Sandstone Wall",color:"#A05830",cat:"Walls",r:"multi"},
+{id:"granite_wall",name:"Granite Wall",color:"#9E6B5C",cat:"Walls",r:"multi"},
+{id:"diorite_wall",name:"Diorite Wall",color:"#C0C0C0",cat:"Walls",r:"multi"},
+{id:"andesite_wall",name:"Andesite Wall",color:"#7A7A7A",cat:"Walls",r:"multi"},
+{id:"prismarine_wall",name:"Prismarine Wall",color:"#4A8878",cat:"Walls",r:"multi"},
+{id:"nether_brick_wall",name:"Nether Brick Wall",color:"#3A1818",cat:"Walls",r:"multi"},
+{id:"red_nether_brick_wall",name:"Red Nether Brick Wall",color:"#6A1010",cat:"Walls",r:"multi"},
+{id:"end_stone_brick_wall",name:"End Stone Brick Wall",color:"#D8D890",cat:"Walls",r:"multi"},
+{id:"blackstone_wall",name:"Blackstone Wall",color:"#252028",cat:"Walls",r:"multi"},
+{id:"polished_blackstone_wall",name:"Polished Blackstone Wall",color:"#302838",cat:"Walls",r:"multi"},
+{id:"polished_blackstone_brick_wall",name:"Polished Blackstone Brick Wall",color:"#282030",cat:"Walls",r:"multi"},
+{id:"cobbled_deepslate_wall",name:"Cobbled Deepslate Wall",color:"#383848",cat:"Walls",r:"multi"},
+{id:"polished_deepslate_wall",name:"Polished Deepslate Wall",color:"#404058",cat:"Walls",r:"multi"},
+{id:"deepslate_brick_wall",name:"Deepslate Brick Wall",color:"#383850",cat:"Walls",r:"multi"},
+{id:"deepslate_tile_wall",name:"Deepslate Tile Wall",color:"#303048",cat:"Walls",r:"multi"},
+{id:"tuff_wall",name:"Tuff Wall",color:"#6A6A58",cat:"Walls",r:"multi"},
+{id:"tuff_brick_wall",name:"Tuff Brick Wall",color:"#727258",cat:"Walls",r:"multi"},
+{id:"mud_brick_wall",name:"Mud Brick Wall",color:"#8A6848",cat:"Walls",r:"multi"},
+// ─── FENCES (stone types) ───
+{id:"nether_brick_fence",name:"Nether Brick Fence",color:"#3A1818",cat:"Fences",r:"none"},
+// ─── BUTTONS ───
+{id:"stone_button",name:"Stone Button",color:"#7A7A7A",cat:"Buttons",r:"face6"},
+{id:"oak_button",name:"Oak Button",color:"#B08050",cat:"Buttons",r:"face6"},
+{id:"spruce_button",name:"Spruce Button",color:"#6B4A2A",cat:"Buttons",r:"face6"},
+{id:"birch_button",name:"Birch Button",color:"#D4C285",cat:"Buttons",r:"face6"},
+{id:"jungle_button",name:"Jungle Button",color:"#A0703A",cat:"Buttons",r:"face6"},
+{id:"acacia_button",name:"Acacia Button",color:"#B86030",cat:"Buttons",r:"face6"},
+{id:"dark_oak_button",name:"Dark Oak Button",color:"#4A3018",cat:"Buttons",r:"face6"},
+{id:"mangrove_button",name:"Mangrove Button",color:"#882828",cat:"Buttons",r:"face6"},
+{id:"cherry_button",name:"Cherry Button",color:"#F0B8C8",cat:"Buttons",r:"face6"},
+{id:"crimson_button",name:"Crimson Button",color:"#7A1010",cat:"Buttons",r:"face6"},
+{id:"warped_button",name:"Warped Button",color:"#106858",cat:"Buttons",r:"face6"},
+{id:"polished_blackstone_button",name:"Polished Blackstone Button",color:"#302838",cat:"Buttons",r:"face6"},
+// ─── PRESSURE PLATES ───
+{id:"stone_pressure_plate",name:"Stone Pressure Plate",color:"#909090",cat:"Pressure Plates",r:"none"},
+{id:"polished_blackstone_pressure_plate",name:"Polished Blackstone Pressure Plate",color:"#302838",cat:"Pressure Plates",r:"none"},
+{id:"light_weighted_pressure_plate",name:"Light Weighted Pressure Plate",color:"#E8C030",cat:"Pressure Plates",r:"none"},
+{id:"heavy_weighted_pressure_plate",name:"Heavy Weighted Pressure Plate",color:"#D0D0D0",cat:"Pressure Plates",r:"none"},
+// ─── SIGNS ───
+{id:"oak_sign",name:"Oak Sign",color:"#B08050",cat:"Signs",r:"sign16"},
+{id:"spruce_sign",name:"Spruce Sign",color:"#6B4A2A",cat:"Signs",r:"sign16"},
+{id:"birch_sign",name:"Birch Sign",color:"#D4C285",cat:"Signs",r:"sign16"},
+{id:"jungle_sign",name:"Jungle Sign",color:"#A0703A",cat:"Signs",r:"sign16"},
+{id:"acacia_sign",name:"Acacia Sign",color:"#B86030",cat:"Signs",r:"sign16"},
+{id:"dark_oak_sign",name:"Dark Oak Sign",color:"#4A3018",cat:"Signs",r:"sign16"},
+{id:"mangrove_sign",name:"Mangrove Sign",color:"#882828",cat:"Signs",r:"sign16"},
+{id:"cherry_sign",name:"Cherry Sign",color:"#F0B8C8",cat:"Signs",r:"sign16"},
+{id:"bamboo_sign",name:"Bamboo Sign",color:"#C0B050",cat:"Signs",r:"sign16"},
+{id:"crimson_sign",name:"Crimson Sign",color:"#7A1010",cat:"Signs",r:"sign16"},
+{id:"warped_sign",name:"Warped Sign",color:"#106858",cat:"Signs",r:"sign16"},
+// ─── CARPETS ───
+{id:"white_carpet",name:"White Carpet",color:"#F0F0F0",cat:"Carpets",r:"none"},
+{id:"light_gray_carpet",name:"Light Gray Carpet",color:"#A0A0A0",cat:"Carpets",r:"none"},
+{id:"gray_carpet",name:"Gray Carpet",color:"#606060",cat:"Carpets",r:"none"},
+{id:"black_carpet",name:"Black Carpet",color:"#181818",cat:"Carpets",r:"none"},
+{id:"red_carpet",name:"Red Carpet",color:"#C03030",cat:"Carpets",r:"none"},
+{id:"orange_carpet",name:"Orange Carpet",color:"#D07030",cat:"Carpets",r:"none"},
+{id:"yellow_carpet",name:"Yellow Carpet",color:"#D0C040",cat:"Carpets",r:"none"},
+{id:"lime_carpet",name:"Lime Carpet",color:"#60C030",cat:"Carpets",r:"none"},
+{id:"green_carpet",name:"Green Carpet",color:"#408030",cat:"Carpets",r:"none"},
+{id:"cyan_carpet",name:"Cyan Carpet",color:"#208080",cat:"Carpets",r:"none"},
+{id:"light_blue_carpet",name:"Light Blue Carpet",color:"#4090C0",cat:"Carpets",r:"none"},
+{id:"blue_carpet",name:"Blue Carpet",color:"#3040B0",cat:"Carpets",r:"none"},
+{id:"purple_carpet",name:"Purple Carpet",color:"#702090",cat:"Carpets",r:"none"},
+{id:"magenta_carpet",name:"Magenta Carpet",color:"#C04090",cat:"Carpets",r:"none"},
+{id:"pink_carpet",name:"Pink Carpet",color:"#E080A0",cat:"Carpets",r:"none"},
+{id:"brown_carpet",name:"Brown Carpet",color:"#7A5030",cat:"Carpets",r:"none"},
+// ─── CANDLES ───
+{id:"candle",name:"Candle",color:"#E8D090",cat:"Candles",r:"none"},
+{id:"white_candle",name:"White Candle",color:"#F0F0E8",cat:"Candles",r:"none"},
+{id:"light_gray_candle",name:"Light Gray Candle",color:"#A8A8A0",cat:"Candles",r:"none"},
+{id:"gray_candle",name:"Gray Candle",color:"#686868",cat:"Candles",r:"none"},
+{id:"black_candle",name:"Black Candle",color:"#202018",cat:"Candles",r:"none"},
+{id:"red_candle",name:"Red Candle",color:"#C02828",cat:"Candles",r:"none"},
+{id:"orange_candle",name:"Orange Candle",color:"#D06820",cat:"Candles",r:"none"},
+{id:"yellow_candle",name:"Yellow Candle",color:"#D8C038",cat:"Candles",r:"none"},
+{id:"lime_candle",name:"Lime Candle",color:"#58C028",cat:"Candles",r:"none"},
+{id:"green_candle",name:"Green Candle",color:"#387828",cat:"Candles",r:"none"},
+{id:"cyan_candle",name:"Cyan Candle",color:"#187878",cat:"Candles",r:"none"},
+{id:"light_blue_candle",name:"Light Blue Candle",color:"#3888C0",cat:"Candles",r:"none"},
+{id:"blue_candle",name:"Blue Candle",color:"#2838A8",cat:"Candles",r:"none"},
+{id:"purple_candle",name:"Purple Candle",color:"#681888",cat:"Candles",r:"none"},
+{id:"magenta_candle",name:"Magenta Candle",color:"#B82888",cat:"Candles",r:"none"},
+{id:"pink_candle",name:"Pink Candle",color:"#E07098",cat:"Candles",r:"none"},
+{id:"brown_candle",name:"Brown Candle",color:"#724828",cat:"Candles",r:"none"},
+// ─── GLASS PANES ───
+{id:"glass_pane",name:"Glass Pane",color:"#90D0E8",cat:"Glass Panes",r:"multi"},
+{id:"white_glass_pane",name:"White Stained Glass Pane",color:"#E8E8F8",cat:"Glass Panes",r:"multi"},
+{id:"red_glass_pane",name:"Red Stained Glass Pane",color:"#C04040",cat:"Glass Panes",r:"multi"},
+{id:"orange_glass_pane",name:"Orange Stained Glass Pane",color:"#D07020",cat:"Glass Panes",r:"multi"},
+{id:"yellow_glass_pane",name:"Yellow Stained Glass Pane",color:"#D0C020",cat:"Glass Panes",r:"multi"},
+{id:"green_glass_pane",name:"Green Stained Glass Pane",color:"#408030",cat:"Glass Panes",r:"multi"},
+{id:"cyan_glass_pane",name:"Cyan Stained Glass Pane",color:"#208080",cat:"Glass Panes",r:"multi"},
+{id:"blue_glass_pane",name:"Blue Stained Glass Pane",color:"#2040C0",cat:"Glass Panes",r:"multi"},
+{id:"purple_glass_pane",name:"Purple Stained Glass Pane",color:"#7020A0",cat:"Glass Panes",r:"multi"},
+{id:"pink_glass_pane",name:"Pink Stained Glass Pane",color:"#E060A0",cat:"Glass Panes",r:"multi"},
+{id:"magenta_glass_pane",name:"Magenta Stained Glass Pane",color:"#B030A0",cat:"Glass Panes",r:"multi"},
+{id:"lime_glass_pane",name:"Lime Stained Glass Pane",color:"#50B020",cat:"Glass Panes",r:"multi"},
+{id:"brown_glass_pane",name:"Brown Stained Glass Pane",color:"#7A5030",cat:"Glass Panes",r:"multi"},
+{id:"black_glass_pane",name:"Black Stained Glass Pane",color:"#181820",cat:"Glass Panes",r:"multi"},
+{id:"light_blue_glass_pane",name:"Light Blue Stained Glass Pane",color:"#4090D0",cat:"Glass Panes",r:"multi"},
+{id:"light_gray_glass_pane",name:"Light Gray Stained Glass Pane",color:"#A0A8B0",cat:"Glass Panes",r:"multi"},
+// ─── SHULKER BOXES ───
+{id:"shulker_box",name:"Shulker Box",color:"#8060A0",cat:"Shulker Boxes",r:"face6"},
+{id:"white_shulker_box",name:"White Shulker Box",color:"#E8E8E8",cat:"Shulker Boxes",r:"face6"},
+{id:"light_gray_shulker_box",name:"Light Gray Shulker Box",color:"#9A9A9A",cat:"Shulker Boxes",r:"face6"},
+{id:"gray_shulker_box",name:"Gray Shulker Box",color:"#606060",cat:"Shulker Boxes",r:"face6"},
+{id:"black_shulker_box",name:"Black Shulker Box",color:"#181818",cat:"Shulker Boxes",r:"face6"},
+{id:"red_shulker_box",name:"Red Shulker Box",color:"#A02020",cat:"Shulker Boxes",r:"face6"},
+{id:"orange_shulker_box",name:"Orange Shulker Box",color:"#D06010",cat:"Shulker Boxes",r:"face6"},
+{id:"yellow_shulker_box",name:"Yellow Shulker Box",color:"#D0C020",cat:"Shulker Boxes",r:"face6"},
+{id:"lime_shulker_box",name:"Lime Shulker Box",color:"#50A020",cat:"Shulker Boxes",r:"face6"},
+{id:"green_shulker_box",name:"Green Shulker Box",color:"#306030",cat:"Shulker Boxes",r:"face6"},
+{id:"cyan_shulker_box",name:"Cyan Shulker Box",color:"#207070",cat:"Shulker Boxes",r:"face6"},
+{id:"light_blue_shulker_box",name:"Light Blue Shulker Box",color:"#3080C0",cat:"Shulker Boxes",r:"face6"},
+{id:"blue_shulker_box",name:"Blue Shulker Box",color:"#2030A0",cat:"Shulker Boxes",r:"face6"},
+{id:"purple_shulker_box",name:"Purple Shulker Box",color:"#602080",cat:"Shulker Boxes",r:"face6"},
+{id:"magenta_shulker_box",name:"Magenta Shulker Box",color:"#A02080",cat:"Shulker Boxes",r:"face6"},
+{id:"pink_shulker_box",name:"Pink Shulker Box",color:"#D060A0",cat:"Shulker Boxes",r:"face6"},
+{id:"brown_shulker_box",name:"Brown Shulker Box",color:"#6A4020",cat:"Shulker Boxes",r:"face6"},
+// ─── BEDS ───
+{id:"bed_orange",name:"Orange Bed",color:"#E07030",cat:"Beds",r:"face"},
+{id:"bed_magenta",name:"Magenta Bed",color:"#C04090",cat:"Beds",r:"face"},
+{id:"bed_light_blue",name:"Light Blue Bed",color:"#4090C0",cat:"Beds",r:"face"},
+{id:"bed_yellow",name:"Yellow Bed",color:"#D0C040",cat:"Beds",r:"face"},
+{id:"bed_lime",name:"Lime Bed",color:"#60C030",cat:"Beds",r:"face"},
+{id:"bed_pink",name:"Pink Bed",color:"#E080A0",cat:"Beds",r:"face"},
+{id:"bed_gray",name:"Gray Bed",color:"#606060",cat:"Beds",r:"face"},
+{id:"bed_light_gray",name:"Light Gray Bed",color:"#A0A0A0",cat:"Beds",r:"face"},
+{id:"bed_cyan",name:"Cyan Bed",color:"#208080",cat:"Beds",r:"face"},
+{id:"bed_purple",name:"Purple Bed",color:"#702090",cat:"Beds",r:"face"},
+{id:"bed_brown",name:"Brown Bed",color:"#7A5030",cat:"Beds",r:"face"},
+{id:"bed_green",name:"Green Bed",color:"#408030",cat:"Beds",r:"face"},
+{id:"bed_black",name:"Black Bed",color:"#222222",cat:"Beds",r:"face"},
+// ─── COPPER (oxidation stages & waxed) ───
+{id:"exposed_copper",name:"Exposed Copper",color:"#A07858",cat:"Copper",r:"none"},
+{id:"weathered_copper",name:"Weathered Copper",color:"#608070",cat:"Copper",r:"none"},
+{id:"oxidized_copper",name:"Oxidized Copper",color:"#3A9070",cat:"Copper",r:"none"},
+{id:"waxed_copper",name:"Waxed Copper Block",color:"#C07050",cat:"Copper",r:"none"},
+{id:"waxed_exposed_copper",name:"Waxed Exposed Copper",color:"#A07858",cat:"Copper",r:"none"},
+{id:"waxed_weathered_copper",name:"Waxed Weathered Copper",color:"#608070",cat:"Copper",r:"none"},
+{id:"waxed_oxidized_copper",name:"Waxed Oxidized Copper",color:"#3A9070",cat:"Copper",r:"none"},
+{id:"cut_copper",name:"Cut Copper",color:"#C07050",cat:"Copper",r:"none"},
+{id:"exposed_cut_copper",name:"Exposed Cut Copper",color:"#A07858",cat:"Copper",r:"none"},
+{id:"weathered_cut_copper",name:"Weathered Cut Copper",color:"#608070",cat:"Copper",r:"none"},
+{id:"oxidized_cut_copper",name:"Oxidized Cut Copper",color:"#3A9070",cat:"Copper",r:"none"},
+{id:"cut_copper_slab",name:"Cut Copper Slab",color:"#C07050",cat:"Copper",r:"slab"},
+{id:"cut_copper_stairs",name:"Cut Copper Stairs",color:"#C07050",cat:"Copper",r:"stairs"},
+{id:"copper_grate",name:"Copper Grate",color:"#C07050",cat:"Copper",r:"none"},
+{id:"copper_door",name:"Copper Door",color:"#C07050",cat:"Copper",r:"door"},
+{id:"copper_trapdoor",name:"Copper Trapdoor",color:"#C07050",cat:"Copper",r:"trapdoor"},
+// ─── END / PURPUR / CHORUS ───
+{id:"end_stone_bricks",name:"End Stone Bricks",color:"#D8D890",cat:"End",r:"none"},
+{id:"end_stone_brick_slab",name:"End Stone Brick Slab",color:"#D8D890",cat:"End",r:"slab"},
+{id:"end_stone_brick_stairs",name:"End Stone Brick Stairs",color:"#D8D890",cat:"End",r:"stairs"},
+// ─── BAMBOO VARIANTS ───
+{id:"stripped_bamboo_block",name:"Stripped Bamboo Block",color:"#D0C060",cat:"Bamboo",r:"axis"},
+// ─── SCULK (1.19+) ───
+{id:"sculk",name:"Sculk",color:"#0A1828",cat:"Sculk",r:"none"},
+{id:"sculk_vein",name:"Sculk Vein",color:"#0C2030",cat:"Sculk",r:"multi"},
+{id:"sculk_catalyst",name:"Sculk Catalyst",color:"#0A1A28",cat:"Sculk",r:"none"},
+{id:"sculk_shrieker",name:"Sculk Shrieker",color:"#0A2830",cat:"Sculk",r:"none"},
+// ─── FROGLIGHTS / MUD / MANGROVE ───
+{id:"mangrove_roots",name:"Mangrove Roots",color:"#4A3020",cat:"Mangrove",r:"none"},
+{id:"muddy_mangrove_roots",name:"Muddy Mangrove Roots",color:"#403020",cat:"Mangrove",r:"axis"},
+// ─── 1.21+ BLOCKS ───
+{id:"tuff_bricks",name:"Tuff Bricks",color:"#727258",cat:"Tuff",r:"none"},
+{id:"chiseled_tuff",name:"Chiseled Tuff",color:"#6A6A50",cat:"Tuff",r:"none"},
+{id:"polished_tuff",name:"Polished Tuff",color:"#686860",cat:"Tuff",r:"none"},
+{id:"chiseled_copper",name:"Chiseled Copper",color:"#C07050",cat:"Copper",r:"none"},
+{id:"copper_bulb_exposed",name:"Exposed Copper Bulb",color:"#A07858",cat:"Copper",r:"none"},
+{id:"copper_bulb_weathered",name:"Weathered Copper Bulb",color:"#608070",cat:"Copper",r:"none"},
+{id:"copper_bulb_oxidized",name:"Oxidized Copper Bulb",color:"#3A9070",cat:"Copper",r:"none"},
+{id:"trial_spawner",name:"Trial Spawner",color:"#404858",cat:"Special",r:"none"},
+{id:"vault",name:"Vault",color:"#304858",cat:"Special",r:"face"},
+{id:"heavy_core",name:"Heavy Core",color:"#808090",cat:"Special",r:"none"},
+{id:"decorated_pot",name:"Decorated Pot",color:"#9C5E45",cat:"Special",r:"face"},
+{id:"suspicious_sand",name:"Suspicious Sand",color:"#D8C880",cat:"Special",r:"none"},
+{id:"suspicious_gravel",name:"Suspicious Gravel",color:"#888080",cat:"Special",r:"none"},
+{id:"chiseled_bookshelf",name:"Chiseled Bookshelf",color:"#9A7040",cat:"Functional",r:"face"},
+{id:"crafter",name:"Crafter",color:"#5A5060",cat:"Functional",r:"face6"},
+// ─── IRON / NETHER / MORE FENCES ───
+{id:"iron_door_exposed",name:"Exposed Copper Door",color:"#A07858",cat:"Copper",r:"door"},
+// ─── CORAL ───
+{id:"tube_coral",name:"Tube Coral",color:"#2060C0",cat:"Coral",r:"face6"},
+{id:"brain_coral",name:"Brain Coral",color:"#E06080",cat:"Coral",r:"face6"},
+{id:"bubble_coral",name:"Bubble Coral",color:"#A020A0",cat:"Coral",r:"face6"},
+{id:"fire_coral",name:"Fire Coral",color:"#D02020",cat:"Coral",r:"face6"},
+{id:"horn_coral",name:"Horn Coral",color:"#D0C020",cat:"Coral",r:"face6"},
+{id:"dead_tube_coral",name:"Dead Tube Coral",color:"#888080",cat:"Coral",r:"face6"},
+{id:"dead_brain_coral",name:"Dead Brain Coral",color:"#888080",cat:"Coral",r:"face6"},
+{id:"dead_bubble_coral",name:"Dead Bubble Coral",color:"#888080",cat:"Coral",r:"face6"},
+{id:"dead_fire_coral",name:"Dead Fire Coral",color:"#888080",cat:"Coral",r:"face6"},
+{id:"dead_horn_coral",name:"Dead Horn Coral",color:"#888080",cat:"Coral",r:"face6"},
+{id:"tube_coral_fan",name:"Tube Coral Fan",color:"#2060C0",cat:"Coral",r:"none"},
+{id:"brain_coral_fan",name:"Brain Coral Fan",color:"#E06080",cat:"Coral",r:"none"},
+{id:"bubble_coral_fan",name:"Bubble Coral Fan",color:"#A020A0",cat:"Coral",r:"none"},
+{id:"fire_coral_fan",name:"Fire Coral Fan",color:"#D02020",cat:"Coral",r:"none"},
+{id:"horn_coral_fan",name:"Horn Coral Fan",color:"#D0C020",cat:"Coral",r:"none"},
+// ─── SEA PICKLE / TURTLE EGG ───
+{id:"sea_pickle",name:"Sea Pickle",color:"#B0C040",cat:"Ocean",r:"none"},
+{id:"turtle_egg",name:"Turtle Egg",color:"#E8E8C0",cat:"Ocean",r:"none"},
+{id:"seagrass",name:"Seagrass",color:"#208820",cat:"Ocean",r:"none"},
+{id:"kelp_plant",name:"Kelp",color:"#208020",cat:"Ocean",r:"none"},
+{id:"dried_kelp_block",name:"Dried Kelp Block",color:"#506030",cat:"Ocean",r:"none"},
+// ─── CROPS / PLANTS ───
+{id:"wheat",name:"Wheat",color:"#C8A830",cat:"Crops",r:"none"},
+{id:"potatoes",name:"Potatoes",color:"#78A830",cat:"Crops",r:"none"},
+{id:"carrots",name:"Carrots",color:"#E88020",cat:"Crops",r:"none"},
+{id:"beetroots",name:"Beetroots",color:"#A82030",cat:"Crops",r:"none"},
+{id:"nether_wart",name:"Nether Wart",color:"#881010",cat:"Crops",r:"none"},
+{id:"melon_stem",name:"Melon Stem",color:"#50A030",cat:"Crops",r:"none"},
+{id:"pumpkin_stem",name:"Pumpkin Stem",color:"#50A030",cat:"Crops",r:"none"},
+{id:"sugar_cane",name:"Sugar Cane",color:"#60C040",cat:"Crops",r:"none"},
+{id:"bamboo_sapling",name:"Bamboo Sapling",color:"#80B040",cat:"Crops",r:"none"},
+{id:"fern",name:"Fern",color:"#408030",cat:"Plants",r:"none"},
+{id:"large_fern",name:"Large Fern",color:"#408030",cat:"Plants",r:"none"},
+{id:"tall_grass",name:"Tall Grass",color:"#508040",cat:"Plants",r:"none"},
+{id:"grass",name:"Grass",color:"#609040",cat:"Plants",r:"none"},
+{id:"dead_bush",name:"Dead Bush",color:"#906030",cat:"Plants",r:"none"},
+{id:"dandelion",name:"Dandelion",color:"#E0E020",cat:"Plants",r:"none"},
+{id:"poppy",name:"Poppy",color:"#C02020",cat:"Plants",r:"none"},
+{id:"blue_orchid",name:"Blue Orchid",color:"#2090C0",cat:"Plants",r:"none"},
+{id:"allium",name:"Allium",color:"#9040B0",cat:"Plants",r:"none"},
+{id:"azure_bluet",name:"Azure Bluet",color:"#D0E0F0",cat:"Plants",r:"none"},
+{id:"red_tulip",name:"Red Tulip",color:"#C04040",cat:"Plants",r:"none"},
+{id:"orange_tulip",name:"Orange Tulip",color:"#E08040",cat:"Plants",r:"none"},
+{id:"white_tulip",name:"White Tulip",color:"#F0F0F0",cat:"Plants",r:"none"},
+{id:"pink_tulip",name:"Pink Tulip",color:"#F0A0C0",cat:"Plants",r:"none"},
+{id:"oxeye_daisy",name:"Oxeye Daisy",color:"#F0F0D0",cat:"Plants",r:"none"},
+{id:"cornflower",name:"Cornflower",color:"#4060E0",cat:"Plants",r:"none"},
+{id:"lily_of_the_valley",name:"Lily of the Valley",color:"#F0F8F0",cat:"Plants",r:"none"},
+{id:"wither_rose",name:"Wither Rose",color:"#201820",cat:"Plants",r:"none"},
+{id:"sunflower",name:"Sunflower",color:"#E0C020",cat:"Plants",r:"face"},
+{id:"lilac",name:"Lilac",color:"#C080D0",cat:"Plants",r:"none"},
+{id:"rose_bush",name:"Rose Bush",color:"#D04040",cat:"Plants",r:"none"},
+{id:"peony",name:"Peony",color:"#E090C0",cat:"Plants",r:"none"},
+{id:"pitcher_plant",name:"Pitcher Plant",color:"#8060B0",cat:"Plants",r:"none"},
+{id:"torchflower",name:"Torchflower",color:"#E08020",cat:"Plants",r:"none"},
+{id:"pink_petals",name:"Pink Petals",color:"#F0A0C0",cat:"Plants",r:"face"},
+{id:"spore_blossom",name:"Spore Blossom",color:"#D060A0",cat:"Plants",r:"none"},
+{id:"big_dripleaf",name:"Big Dripleaf",color:"#408030",cat:"Plants",r:"face"},
+{id:"small_dripleaf",name:"Small Dripleaf",color:"#307028",cat:"Plants",r:"face"},
+{id:"glow_lichen",name:"Glow Lichen",color:"#707840",cat:"Plants",r:"multi"},
+{id:"vine",name:"Vine",color:"#408028",cat:"Plants",r:"multi"},
+{id:"weeping_vines",name:"Weeping Vines",color:"#801018",cat:"Plants",r:"none"},
+{id:"twisting_vines",name:"Twisting Vines",color:"#108068",cat:"Plants",r:"none"},
+{id:"sweet_berry_bush",name:"Sweet Berry Bush",color:"#208030",cat:"Plants",r:"none"},
+{id:"cave_vines",name:"Cave Vines",color:"#707040",cat:"Plants",r:"none"},
+{id:"lily_pad",name:"Lily Pad",color:"#308028",cat:"Plants",r:"none"},
+{id:"waterlily",name:"Water Lily",color:"#308028",cat:"Plants",r:"none"},
+{id:"crimson_fungus",name:"Crimson Fungus",color:"#901010",cat:"Plants",r:"none"},
+{id:"warped_fungus",name:"Warped Fungus",color:"#106858",cat:"Plants",r:"none"},
+{id:"crimson_roots",name:"Crimson Roots",color:"#A01020",cat:"Plants",r:"none"},
+{id:"warped_roots",name:"Warped Roots",color:"#107868",cat:"Plants",r:"none"},
+{id:"nether_sprouts",name:"Nether Sprouts",color:"#108868",cat:"Plants",r:"none"},
+{id:"brown_mushroom",name:"Brown Mushroom",color:"#A07060",cat:"Plants",r:"none"},
+{id:"red_mushroom",name:"Red Mushroom",color:"#C03030",cat:"Plants",r:"none"},
+{id:"brown_mushroom_block",name:"Brown Mushroom Block",color:"#906858",cat:"Plants",r:"none"},
+{id:"red_mushroom_block",name:"Red Mushroom Block",color:"#A82828",cat:"Plants",r:"none"},
+{id:"mushroom_stem",name:"Mushroom Stem",color:"#E0D8C0",cat:"Plants",r:"none"},
+// ─── SAPLINGS ───
+{id:"oak_sapling",name:"Oak Sapling",color:"#408030",cat:"Saplings",r:"none"},
+{id:"spruce_sapling",name:"Spruce Sapling",color:"#2A5020",cat:"Saplings",r:"none"},
+{id:"birch_sapling",name:"Birch Sapling",color:"#50A040",cat:"Saplings",r:"none"},
+{id:"jungle_sapling",name:"Jungle Sapling",color:"#309030",cat:"Saplings",r:"none"},
+{id:"acacia_sapling",name:"Acacia Sapling",color:"#60A030",cat:"Saplings",r:"none"},
+{id:"dark_oak_sapling",name:"Dark Oak Sapling",color:"#285020",cat:"Saplings",r:"none"},
+{id:"mangrove_propagule",name:"Mangrove Propagule",color:"#408030",cat:"Saplings",r:"none"},
+{id:"cherry_sapling",name:"Cherry Sapling",color:"#F090B0",cat:"Saplings",r:"none"},
+// ─── AMETHYST ───
+{id:"small_amethyst_bud",name:"Small Amethyst Bud",color:"#9070C0",cat:"Amethyst",r:"face6"},
+{id:"medium_amethyst_bud",name:"Medium Amethyst Bud",color:"#9070C8",cat:"Amethyst",r:"face6"},
+{id:"large_amethyst_bud",name:"Large Amethyst Bud",color:"#9878D0",cat:"Amethyst",r:"face6"},
+// ─── NETHER MISC ───
+{id:"nether_sprouts",name:"Nether Sprouts",color:"#108868",cat:"Nether",r:"none"},
+{id:"gilded_blackstone",name:"Gilded Blackstone",color:"#302028",cat:"Nether",r:"none"},
+{id:"polished_basalt",name:"Polished Basalt",color:"#505060",cat:"Nether",r:"pillar"},
+// ─── MISC MISSING ───
+{id:"flower_pot",name:"Flower Pot",color:"#A05A3A",cat:"Decorative",r:"none"},
+{id:"painting",name:"Painting",color:"#A07050",cat:"Decorative",r:"face"},
+{id:"item_frame",name:"Item Frame",color:"#C09050",cat:"Decorative",r:"face6"},
+{id:"glow_item_frame",name:"Glow Item Frame",color:"#D0C060",cat:"Decorative",r:"face6"},
+{id:"armor_stand",name:"Armor Stand",color:"#808878",cat:"Decorative",r:"none"},
+{id:"jigsaw_block",name:"Jigsaw Block",color:"#483050",cat:"Special",r:"face6"},
+{id:"structure_block",name:"Structure Block",color:"#404050",cat:"Special",r:"none"},
+{id:"command_block",name:"Command Block",color:"#70A870",cat:"Special",r:"face6"},
+{id:"chain_command_block",name:"Chain Command Block",color:"#80B8A0",cat:"Special",r:"face6"},
+{id:"repeating_command_block",name:"Repeating Command Block",color:"#8080C0",cat:"Special",r:"face6"},
+{id:"barrier",name:"Barrier",color:"#FF0000",cat:"Special",r:"none"},
+{id:"light_block",name:"Light Block",color:"#FFFF80",cat:"Special",r:"none"},
+{id:"moving_piston",name:"Moving Piston",color:"#A09060",cat:"Special",r:"face6"},
+{id:"piston_head",name:"Piston Head",color:"#C0A870",cat:"Special",r:"face6"},
+{id:"spawner",name:"Spawner",color:"#304050",cat:"Special",r:"none"},
+{id:"monster_egg",name:"Monster Egg",color:"#707070",cat:"Special",r:"none"},
 ];
+
 
 // ═══ SHAPE ICONS ═══
 function shapeIcon(sh,filled){
@@ -348,6 +1034,18 @@ function updateShapeIcons(){
 var WX=100,WY=385,WZ=100;
 function inBounds(x,y,z){return x>=0&&x<WX&&y>=0&&y<WY&&z>=0&&z<WZ}
 function wkey(x,y,z){return Math.round(x)+","+Math.round(y)+","+Math.round(z)}
+function isSlabBlock(blockId){
+  var blk=BLOCKS.find(function(b){return b.id===blockId;});
+  return blk&&blk.r==="slab";
+}
+// Key helpers: top slabs share the same xyz but get a "_t" suffix
+function wkeyTop(x,y,z){return Math.round(x)+","+Math.round(y)+","+Math.round(z)+"_t";}
+function isTopSlabKey(k){return k&&k.slice(-2)==="_t";}
+function baseXYZ(k){
+  var s=isTopSlabKey(k)?k.slice(0,-2):k;
+  var p=s.split(",");return{x:+p[0],y:+p[1],z:+p[2]};
+}
+
 
 // ═══ STATE ═══
 var activeTool="place",activeBlock=BLOCKS[0];
@@ -418,7 +1116,39 @@ function refreshUndoUI(){
   if(r)r.classList.toggle("dim",!redoStack.length);
 }
 
-// ═══ BLOCK PALETTE ═══
+// ─── ROTATION LABEL HELPER ───
+var R_LABELS={
+  none:"",
+  axis:"Axis (X/Y/Z)",
+  pillar:"Pillar axis",
+  face:"Directional",
+  face6:"6-direction",
+  slab:"Top/Bottom/Double",
+  stairs:"4-dir + inverted",
+  door:"4-dir + hinge",
+  trapdoor:"4-dir + half",
+  rail:"Auto-curves",
+  skull16:"16 rotations",
+  sign16:"16 rotations",
+  multi:"Multi-face"
+};
+var R_BADGE_COLOR={
+  none:"transparent",
+  axis:"#a060ff",
+  pillar:"#a060ff",
+  face:"#20a0e0",
+  face6:"#2070ff",
+  slab:"#e06020",
+  stairs:"#e08020",
+  door:"#20c060",
+  trapdoor:"#20c080",
+  rail:"#e0c020",
+  skull16:"#e04080",
+  sign16:"#e04080",
+  multi:"#ff6020"
+};
+function getRotLabel(b){return b&&b.r&&b.r!=="none"?R_LABELS[b.r]||b.r:"";}
+function getRotColor(b){return b&&b.r?R_BADGE_COLOR[b.r]||"transparent":"transparent";}
 function buildPalette(filter){
   filter=filter||"";
   var el=document.getElementById("block-list");if(!el)return;
@@ -436,7 +1166,7 @@ function buildPalette(filter){
     var blocks=cats[cat],collapsed=collapsedCats.has(cat);
     var wrap=document.createElement("div");
     var hdr=document.createElement("div");hdr.className="cat-hdr";
-    hdr.innerHTML=cat+'<span style="margin-left:auto">'+(collapsed?"›":"∨")+"</span>";
+    hdr.innerHTML=esc(cat)+' <span style="margin-left:auto;font-size:10px;color:var(--muted)">('+blocks.length+')</span><span style="margin-left:6px">'+(collapsed?"›":"∨")+"</span>";
     hdr.addEventListener("click",function(){
       if(collapsedCats.has(cat))collapsedCats.delete(cat);else collapsedCats.add(cat);
       buildPalette(document.getElementById("block-search").value);
@@ -444,11 +1174,19 @@ function buildPalette(filter){
     wrap.appendChild(hdr);
     var body=document.createElement("div");body.className="cat-body";body.style.display=collapsed?"none":"grid";
     blocks.forEach(function(b){
-      var item=document.createElement("div");item.className="blk"+(b.id===activeBlock.id?" sel":"");item.title=b.name;
-      item.innerHTML='<div class="blk-sw" style="background-color:'+b.color+'"></div><div class="blk-nm">'+esc(b.name)+"</div>";
+      var item=document.createElement("div");item.className="blk"+(b.id===activeBlock.id?" sel":"");
+      var rlabel=getRotLabel(b);
+      var rcol=getRotColor(b);
+      var noteHtml=b.note?'<div style="font-size:9px;color:#8080b0;line-height:1.2;margin-top:1px">'+esc(b.note)+"</div>":'';
+      var rbadge=rlabel?'<div style="font-size:8px;color:'+rcol+';line-height:1;margin-top:1px;font-weight:600">'+esc(rlabel)+"</div>":'';
+      var tooltip=b.name+(rlabel?" — "+rlabel:"")+(b.note?" ("+b.note+")":"");
+      item.title=tooltip;
+      item.innerHTML='<div class="blk-sw" style="background-color:'+b.color+'"></div>'
+        +'<div style="min-width:0;flex:1"><div class="blk-nm">'+esc(b.name)+"</div>"+rbadge+noteHtml+"</div>";
       item.addEventListener("click",function(){
         activeBlock=BLOCKS.find(function(x){return x.id===b.id})||BLOCKS[0];
         if(ghostMat)ghostMat.color.set(activeBlock.color);
+        updateActiveBlockInfo();
         buildPalette(document.getElementById("block-search").value);
       });
       body.appendChild(item);
@@ -457,6 +1195,17 @@ function buildPalette(filter){
   });
 }
 
+function updateActiveBlockInfo(){
+  var info=document.getElementById("active-block-info");
+  if(!info||!activeBlock)return;
+  var rl=getRotLabel(activeBlock);
+  var note=activeBlock.note||"";
+  var text=activeBlock.name;
+  if(rl)text+=" · "+rl;
+  if(note)text+=" · "+note;
+  info.textContent=text;
+  info.style.color=rl?getRotColor(activeBlock):"var(--muted)";
+}
 // ═══ LAYERS ═══
 function renderLayers(){
   var el=document.getElementById("layers-list");if(!el)return;
@@ -495,9 +1244,11 @@ function toggleLayerVis(id){
     if(e.layerId!==id)return;
     var pool=instancePools.get(e.blockId);if(!pool)return;
     var slot=e.slot;if(slot===undefined)return;
+    var blk=BLOCKS.find(function(b){return b.id===e.blockId;});
     if(l.visible){
-      var p=k.split(",");
-      _dm.position.set(+p[0],+p[1]+0.5,+p[2]);_dm.scale.setScalar(1);_dm.updateMatrix();
+      var xyz4=baseXYZ(k);
+      var state=getRotState(k,blk);
+      applyRotToMatrix(xyz4.x,xyz4.y,xyz4.z,state);
     }else{
       _dm.position.set(0,-99999,0);_dm.scale.setScalar(0);_dm.updateMatrix();
     }
@@ -548,15 +1299,15 @@ function endBatch(){
 function undo(){
   if(!undoStack.length){toast("Nothing to undo");return;}
   var b=undoStack.pop();redoStack.push(b);
-  b.placed.forEach(function(p){var k=wkey(p.x,p.y,p.z);if(world.has(k))_removeBlock(k);});
-  b.removed.forEach(function(p){_placeBlock(p.x,p.y,p.z,p.blockId,p.layerId,p.shapeId);});
+  b.placed.forEach(function(p){var k=p.overrideKey||wkey(p.x,p.y,p.z);if(world.has(k))_removeBlock(k);});
+  b.removed.forEach(function(p){_placeBlock(p.x,p.y,p.z,p.blockId,p.layerId,p.shapeId,p.overrideKey||null);});
   updateStats();renderLayers();refreshUndoUI();rebuildSelOverlay();toast("Undo");
 }
 function redo(){
   if(!redoStack.length){toast("Nothing to redo");return;}
   var b=redoStack.pop();undoStack.push(b);
-  b.placed.forEach(function(p){_placeBlock(p.x,p.y,p.z,p.blockId,p.layerId,p.shapeId);});
-  b.removed.forEach(function(p){var k=wkey(p.x,p.y,p.z);if(world.has(k))_removeBlock(k);});
+  b.placed.forEach(function(p){_placeBlock(p.x,p.y,p.z,p.blockId,p.layerId,p.shapeId,p.overrideKey||null);});
+  b.removed.forEach(function(p){var k=p.overrideKey||wkey(p.x,p.y,p.z);if(world.has(k))_removeBlock(k);});
   updateStats();renderLayers();refreshUndoUI();rebuildSelOverlay();toast("Redo");
 }
 
@@ -574,16 +1325,133 @@ function getPool(blockId){
   instancePools.set(blockId,pool);
   return pool;
 }
-function poolAdd(x,y,z,blockId,visible){
-  var k=wkey(x,y,z);
+// ═══ ROTATION STATE SYSTEM ═══
+// rotStates[type] = array of {label, rx, ry, rz, sy, oy} — Euler angles (rad), scaleY, offsetY
+var ROT_STATES={
+  none:  [{label:"Default",   rx:0,      ry:0,       rz:0,      sy:1,   oy:0.5}],
+  axis:  [
+    {label:"Axis Y (upright)", rx:0,    ry:0,       rz:0,      sy:1,   oy:0.5},
+    {label:"Axis X",           rx:0,    ry:0,       rz:Math.PI/2, sy:1, oy:0.5},
+    {label:"Axis Z",           rx:Math.PI/2, ry:0,  rz:0,      sy:1,   oy:0.5}
+  ],
+  pillar:[
+    {label:"Pillar Y",         rx:0,    ry:0,       rz:0,      sy:1,   oy:0.5},
+    {label:"Pillar X",         rx:0,    ry:0,       rz:Math.PI/2, sy:1, oy:0.5},
+    {label:"Pillar Z",         rx:Math.PI/2, ry:0,  rz:0,      sy:1,   oy:0.5}
+  ],
+  face:  [
+    {label:"North",rx:0,ry:0,        rz:0,sy:1,oy:0.5},
+    {label:"East", rx:0,ry:Math.PI/2,rz:0,sy:1,oy:0.5},
+    {label:"South",rx:0,ry:Math.PI,  rz:0,sy:1,oy:0.5},
+    {label:"West", rx:0,ry:-Math.PI/2,rz:0,sy:1,oy:0.5}
+  ],
+  face6: [
+    {label:"North",rx:0,       ry:0,        rz:0,      sy:1,oy:0.5},
+    {label:"East", rx:0,       ry:Math.PI/2,rz:0,      sy:1,oy:0.5},
+    {label:"South",rx:0,       ry:Math.PI,  rz:0,      sy:1,oy:0.5},
+    {label:"West", rx:0,       ry:-Math.PI/2,rz:0,     sy:1,oy:0.5},
+    {label:"Up",   rx:-Math.PI/2,ry:0,      rz:0,      sy:1,oy:0.5},
+    {label:"Down", rx:Math.PI/2, ry:0,      rz:0,      sy:1,oy:0.5}
+  ],
+  slab:[
+    {label:"Bottom slab",rx:0,ry:0,rz:0,sy:0.5,oy:0.25},
+    {label:"Top slab",   rx:0,ry:0,rz:0,sy:0.5,oy:0.75},
+    {label:"Double slab",rx:0,ry:0,rz:0,sy:1,  oy:0.5}
+  ],
+  stairs:[
+    {label:"North",        rx:0,ry:0,        rz:0,sy:1,oy:0.5},
+    {label:"East",         rx:0,ry:Math.PI/2,rz:0,sy:1,oy:0.5},
+    {label:"South",        rx:0,ry:Math.PI,  rz:0,sy:1,oy:0.5},
+    {label:"West",         rx:0,ry:-Math.PI/2,rz:0,sy:1,oy:0.5},
+    {label:"North inv",    rx:0,ry:0,        rz:0,sy:1,oy:0.5},
+    {label:"East inv",     rx:0,ry:Math.PI/2,rz:0,sy:1,oy:0.5},
+    {label:"South inv",    rx:0,ry:Math.PI,  rz:0,sy:1,oy:0.5},
+    {label:"West inv",     rx:0,ry:-Math.PI/2,rz:0,sy:1,oy:0.5}
+  ],
+  door:[
+    {label:"North",rx:0,ry:0,        rz:0,sy:1,oy:0.5},
+    {label:"East", rx:0,ry:Math.PI/2,rz:0,sy:1,oy:0.5},
+    {label:"South",rx:0,ry:Math.PI,  rz:0,sy:1,oy:0.5},
+    {label:"West", rx:0,ry:-Math.PI/2,rz:0,sy:1,oy:0.5}
+  ],
+  trapdoor:[
+    {label:"Bottom",rx:0,           ry:0,        rz:0,sy:0.2,oy:0.1},
+    {label:"Top",   rx:0,           ry:0,        rz:0,sy:0.2,oy:0.9},
+    {label:"North open",rx:-Math.PI/2,ry:0,      rz:0,sy:0.2,oy:0.5},
+    {label:"East open", rx:-Math.PI/2,ry:Math.PI/2,rz:0,sy:0.2,oy:0.5},
+    {label:"South open",rx:-Math.PI/2,ry:Math.PI, rz:0,sy:0.2,oy:0.5},
+    {label:"West open", rx:-Math.PI/2,ry:-Math.PI/2,rz:0,sy:0.2,oy:0.5}
+  ],
+  rail:[
+    {label:"N-S",rx:0,ry:0,       rz:0,sy:0.08,oy:0.04},
+    {label:"E-W",rx:0,ry:Math.PI/2,rz:0,sy:0.08,oy:0.04},
+    {label:"Ascending N",rx:-0.4,ry:0,rz:0,sy:0.08,oy:0.04},
+    {label:"Ascending S",rx:0.4,ry:0,rz:0,sy:0.08,oy:0.04},
+    {label:"Ascending E",rx:0,ry:0,rz:0.4,sy:0.08,oy:0.04},
+    {label:"Ascending W",rx:0,ry:0,rz:-0.4,sy:0.08,oy:0.04}
+  ],
+  multi:[
+    {label:"Default",rx:0,ry:0,rz:0,sy:1,oy:0.5}
+  ]
+};
+
+// world entry rotIndex per block key
+var worldRotIndex=new Map(); // key -> rotIndex (0=default)
+
+function getBlockRotStates(blk){
+  if(!blk||!blk.r)return ROT_STATES.none;
+  return ROT_STATES[blk.r]||ROT_STATES.none;
+}
+function getRotState(key,blk){
+  var states=getBlockRotStates(blk);
+  var idx=worldRotIndex.get(key)||0;
+  return states[idx%states.length];
+}
+function cycleRotState(key){
+  var e=world.get(key);if(!e)return null;
+  var blk=BLOCKS.find(function(b){return b.id===e.blockId});
+  var states=getBlockRotStates(blk);
+  if(states.length<=1)return null;
+  var cur=worldRotIndex.get(key)||0;
+  var next=(cur+1)%states.length;
+  worldRotIndex.set(key,next);
+  // Rebuild instance matrix for this block
+  refreshBlockMatrix(key);
+  return states[next];
+}
+function applyRotToMatrix(x,y,z,state){
+  _dm.position.set(x+0.5, y+state.oy, z+0.5);
+  _dm.rotation.set(state.rx, state.ry, state.rz);
+  _dm.scale.set(1, state.sy, 1);
+  _dm.updateMatrix();
+}
+function refreshBlockMatrix(key){
+  var e=world.get(key);if(!e)return;
+  var pool=instancePools.get(e.blockId);if(!pool)return;
+  var blk=BLOCKS.find(function(b){return b.id===e.blockId});
+  var state=getRotState(key,blk);
+  var p=key.split(",");
+  var layer=layers.find(function(l){return l.id===e.layerId});
+  var vis=layer?layer.visible:true;
+  if(vis){
+    applyRotToMatrix(+p[0],+p[1],+p[2],state);
+  }else{
+    _dm.position.set(0,-99999,0);_dm.scale.setScalar(0);_dm.updateMatrix();
+  }
+  pool.mesh.setMatrixAt(e.slot,_dm.matrix);
+  pool.mesh.instanceMatrix.needsUpdate=true;
+}
+
+function poolAdd(x,y,z,blockId,visible,rotState,overrideKey){
+  var k=overrideKey||wkey(x,y,z);
   var pool=getPool(blockId);
   var slot;
   if(pool.freeSlots.length>0){slot=pool.freeSlots.pop();}
   else{slot=pool.count++;if(slot>=MAX_PER_POOL)return -1;}
   pool.mesh.count=Math.max(pool.mesh.count,slot+1);
-  if(visible){_dm.position.set(x,y+0.5,z);_dm.scale.setScalar(1);}
-  else{_dm.position.set(0,-99999,0);_dm.scale.setScalar(0);}
-  _dm.updateMatrix();
+  var rs=rotState||{rx:0,ry:0,rz:0,sy:1,oy:0.5};
+  if(visible){applyRotToMatrix(x,y,z,rs);}
+  else{_dm.position.set(0,-99999,0);_dm.scale.setScalar(0);_dm.updateMatrix();}
   pool.mesh.setMatrixAt(slot,_dm.matrix);
   pool.mesh.instanceMatrix.needsUpdate=true;
   pool.keyToSlot.set(k,slot);pool.slotToKey[slot]=k;
@@ -599,38 +1467,79 @@ function poolRemove(k,blockId){
 }
 
 // ═══ BLOCK OPS ═══
-function _placeBlock(x,y,z,blockId,layerId,shapeId){
+var DOOR_TYPES=new Set(); // populated after BLOCKS defined
+function isDoorBlock(blockId){
+  var blk=BLOCKS.find(function(b){return b.id===blockId});
+  return blk&&blk.r==="door";
+}
+function _placeBlock(x,y,z,blockId,layerId,shapeId,overrideKey){
   if(!threeReady||!inBounds(x,y,z))return false;
-  var k=wkey(x,y,z);if(world.has(k))return false;
+  var k=overrideKey||wkey(x,y,z);if(world.has(k))return false;
   var layer=layers.find(function(l){return l.id===layerId});if(!layer)return false;
-  var slot=poolAdd(x,y,z,blockId,layer.visible);if(slot<0)return false;
+  var blk=BLOCKS.find(function(b){return b.id===blockId});
+  var states=getBlockRotStates(blk);
+  // Top slab key gets rotIdx=1 (top slab state) by default
+  var defaultRotIdx=isTopSlabKey(k)?1:0;
+  var rotIdx=worldRotIndex.has(k)?(worldRotIndex.get(k)):defaultRotIdx;
+  worldRotIndex.set(k,rotIdx);
+  var rs=states[rotIdx%states.length];
+  var slot=poolAdd(x,y,z,blockId,layer.visible,rs,k);if(slot<0)return false;
   world.set(k,{blockId:blockId,layerId:layerId,shapeId:shapeId||null,slot:slot});
   layer.count=(layer.count||0)+1;
+  // DOORS: also place top half at y+1
+  if(isDoorBlock(blockId)&&inBounds(x,y+1,z)){
+    var kt=wkey(x,y+1,z);
+    if(!world.has(kt)){
+      var slt2=poolAdd(x,y+1,z,blockId,layer.visible,rs,wkey(x,y+1,z));
+      if(slt2>=0){
+        world.set(kt,{blockId:blockId,layerId:layerId,shapeId:shapeId||null,slot:slt2,isDoorTop:true,doorBase:k});
+        layer.count=(layer.count||0)+1;
+      }
+    }
+  }
   return true;
 }
 function _removeBlock(k){
   var e=world.get(k);if(!e)return false;
+  // If removing a door base, also remove its top
+  if(isDoorBlock(e.blockId)&&!e.isDoorTop){
+    var p=k.split(",");var kt=wkey(+p[0],+p[1]+1,+p[2]);
+    var et=world.get(kt);
+    if(et&&et.isDoorTop){
+      poolRemove(kt,et.blockId);
+      var lt=layers.find(function(l){return l.id===et.layerId});
+      if(lt)lt.count=Math.max(0,(lt.count||1)-1);
+      world.delete(kt);selectedKeys.delete(kt);worldRotIndex.delete(kt);
+    }
+  }
+  // If removing a door top, also remove its base
+  if(e.isDoorTop&&e.doorBase){
+    var eb=world.get(e.doorBase);
+    if(eb){
+      poolRemove(e.doorBase,eb.blockId);
+      var lb=layers.find(function(l){return l.id===eb.layerId});
+      if(lb)lb.count=Math.max(0,(lb.count||1)-1);
+      world.delete(e.doorBase);selectedKeys.delete(e.doorBase);worldRotIndex.delete(e.doorBase);
+    }
+  }
   poolRemove(k,e.blockId);
   var layer=layers.find(function(l){return l.id===e.layerId});
   if(layer)layer.count=Math.max(0,(layer.count||1)-1);
-  world.delete(k);selectedKeys.delete(k);
-  // Clean up shape group if empty
-  if(e.shapeId){
-    var sh=shapes.get(e.shapeId);
-    if(sh){sh.blockKeys.delete(k);if(sh.blockKeys.size===0)shapes.delete(e.shapeId);}
-  }
+  world.delete(k);selectedKeys.delete(k);worldRotIndex.delete(k);
+  if(e.shapeId){var sh=shapes.get(e.shapeId);if(sh){sh.blockKeys.delete(k);if(sh.blockKeys.size===0)shapes.delete(e.shapeId);}}
   return true;
 }
-function placeBlock(x,y,z,shapeId){
+function placeBlock(x,y,z,shapeId,overrideKey){
   if(!inBounds(x,y,z))return;
-  var k=wkey(x,y,z);if(world.has(k))return;
-  if(undoBatch)undoBatch.placed.push({x:x,y:y,z:z,blockId:activeBlock.id,layerId:activeLayerId,shapeId:shapeId||null});
-  if(_placeBlock(x,y,z,activeBlock.id,activeLayerId,shapeId||null)){updateStats();renderLayers();}
+  var k=overrideKey||wkey(x,y,z);
+  if(world.has(k))return;
+  if(undoBatch)undoBatch.placed.push({x:x,y:y,z:z,blockId:activeBlock.id,layerId:activeLayerId,shapeId:shapeId||null,overrideKey:overrideKey||null});
+  if(_placeBlock(x,y,z,activeBlock.id,activeLayerId,shapeId||null,overrideKey)){updateStats();renderLayers();}
 }
 function removeBlock(k){
   var e=world.get(k);if(!e)return;
-  var p=k.split(",");
-  if(undoBatch)undoBatch.removed.push({x:+p[0],y:+p[1],z:+p[2],blockId:e.blockId,layerId:e.layerId,shapeId:e.shapeId});
+  var xyz=baseXYZ(k);
+  if(undoBatch)undoBatch.removed.push({x:xyz.x,y:xyz.y,z:xyz.z,blockId:e.blockId,layerId:e.layerId,shapeId:e.shapeId,overrideKey:isTopSlabKey(k)?k:null});
   if(_removeBlock(k)){updateStats();renderLayers();}
 }
 
@@ -640,8 +1549,13 @@ function rebuildSelOverlay(){
   var i=0;
   selectedKeys.forEach(function(k){
     var e=world.get(k);if(!e)return;
-    var p=k.split(",");
-    _dm.position.set(+p[0],+p[1]+0.5,+p[2]);_dm.scale.setScalar(1.015);_dm.updateMatrix();
+    var xyz2=baseXYZ(k);
+    var blk=BLOCKS.find(function(b){return b.id===e.blockId;});
+    var state=getRotState(k,blk);
+    _dm.position.set(xyz2.x+0.5, xyz2.y+state.oy, xyz2.z+0.5);
+    _dm.rotation.set(state.rx,state.ry,state.rz);
+    _dm.scale.set(1.015, state.sy*1.015, 1.015);
+    _dm.updateMatrix();
     if(i<10000)selOverlay.setMatrixAt(i++,_dm.matrix);
   });
   selOverlay.count=i;selOverlay.instanceMatrix.needsUpdate=true;
@@ -759,7 +1673,7 @@ function updateBbox(){
   var geo=new THREE.EdgesGeometry(new THREE.BoxGeometry(w,h,d));
   var mat=new THREE.LineBasicMaterial({color:0x8888ff,transparent:true,opacity:0.9});
   bboxLines=new THREE.LineSegments(geo,mat);
-  bboxLines.position.set((mnX+mxX)/2,(mnY+mxY)/2+0.5,(mnZ+mxZ)/2);
+  bboxLines.position.set((mnX+mxX)/2+0.5,(mnY+mxY)/2+0.5,(mnZ+mxZ)/2+0.5);
   scene.add(bboxLines);
 }
 function selectShape(shapeId){
@@ -841,7 +1755,7 @@ function updateMoveShape(e){
   var i=0;
   sh.blockKeys.forEach(function(k){
     var p=k.split(",");var x=+p[0]+dx,y=+p[1],z=+p[2]+dz;
-    if(i<60000&&inBounds(x,y,z)){_dm.position.set(x,y+0.5,z);_dm.scale.setScalar(1);_dm.updateMatrix();prevInst.setMatrixAt(i++,_dm.matrix);}
+    if(i<60000&&inBounds(x,y,z)){_dm.position.set(x+0.5,y+0.5,z+0.5);_dm.scale.setScalar(1);_dm.updateMatrix();prevInst.setMatrixAt(i++,_dm.matrix);}
   });
   prevInst.count=i;prevInst.instanceMatrix.needsUpdate=true;prevInst.visible=i>0;
   movePreviewActive=true;
@@ -921,11 +1835,16 @@ function clearAll(){
 // ═══ TOOL MANAGEMENT ═══
 function setTool(t){
   activeTool=t;
-  ["place","erase","select"].forEach(function(x){var b=document.getElementById("btn-"+x);if(b)b.classList.toggle("active",x===t);});
+  ["place","erase","select","debug"].forEach(function(x){
+    var b=document.getElementById("btn-"+x);if(b)b.classList.toggle("active",x===t);
+  });
   var mb=document.getElementById("mode-badge");
-  if(mb){mb.className="mb-"+t;mb.textContent={place:"✦ Place Mode",erase:"✕ Erase Mode",select:"◈ Select Mode"}[t];}
+  var labels={place:"✦ Place Mode",erase:"✕ Erase Mode",select:"◈ Select Mode",debug:"🔧 Debug Stick"};
+  var cls={place:"mb-place",erase:"mb-erase",select:"mb-select",debug:"mb-debug"};
+  if(mb){mb.className=cls[t]||"mb-place";mb.textContent=labels[t]||t;}
   if(t!=="select"){deselectShape();}
   if(ghostMesh)ghostMesh.visible=false;if(ghostEdge)ghostEdge.visible=false;
+  var di=document.getElementById("debug-info");if(di)di.style.display=(t==="debug")?"block":"none";
 }
 function toggleSwap(){
   swapButtons=!swapButtons;
@@ -1031,7 +1950,7 @@ function updateShapePreview(s,e){
   var pos=shapePositions(s,e||s);
   prevMat.color.set(activeBlock?activeBlock.color:"#ffffff");
   var n=Math.min(pos.length,60000);
-  for(var i=0;i<n;i++){_dm.position.set(pos[i].x,pos[i].y+0.5,pos[i].z);_dm.scale.setScalar(1);_dm.updateMatrix();prevInst.setMatrixAt(i,_dm.matrix);}
+  for(var i=0;i<n;i++){_dm.position.set(pos[i].x+0.5,pos[i].y+0.5,pos[i].z+0.5);_dm.scale.setScalar(1);_dm.updateMatrix();prevInst.setMatrixAt(i,_dm.matrix);}
   prevInst.count=n;prevInst.instanceMatrix.needsUpdate=true;prevInst.visible=n>0;
   var si=document.getElementById("shape-info");
   var extra="";
@@ -1098,6 +2017,17 @@ function getRayTarget(event,mode){
         if(mode==="erase"||mode==="select")return{hitKey:hk};
         var n=h.face.normal;
         var nx=bx+Math.round(n.x),ny=by+Math.round(n.y),nz=bz+Math.round(n.z);
+        // Slab stacking: clicking top face of a bottom slab → place top slab in same cell
+        if(Math.round(n.y)===1){
+          var hitEnt=world.get(hk);
+          if(hitEnt&&isSlabBlock(hitEnt.blockId)){
+            var rotIdx=worldRotIndex.get(hk)||0;
+            if(rotIdx===0){
+              var topKey=wkeyTop(bx,by,bz);
+              if(!world.has(topKey))return{x:bx,y:by,z:bz,slabTop:true,topKey:topKey};
+            }
+          }
+        }
         if(inBounds(nx,ny,nz))return{x:nx,y:ny,z:nz};
         return null;
       }
@@ -1108,7 +2038,7 @@ function getRayTarget(event,mode){
   if(gh.length>0){
     var p=gh[0].point;
     if(mode==="erase"||mode==="select")return null;
-    return{x:Math.max(0,Math.min(WX-1,Math.round(p.x))),y:0,z:Math.max(0,Math.min(WZ-1,Math.round(p.z)))};
+    return{x:Math.max(0,Math.min(WX-1,Math.floor(p.x))),y:0,z:Math.max(0,Math.min(WZ-1,Math.floor(p.z)))};
   }
   return null;
 }
@@ -1116,18 +2046,19 @@ function updateGhost(e){
   if(!threeReady||activeTool!=="place"||shapeTool||movingShape){if(ghostMesh)ghostMesh.visible=false;if(ghostEdge)ghostEdge.visible=false;return;}
   var r=getRayTarget(e,"place");
   var pd=document.getElementById("pos-display");
-  if(r&&r.x!==undefined&&!world.has(wkey(r.x,r.y,r.z))){
-    ghostMesh.position.set(r.x,r.y+0.5,r.z);ghostEdge.position.set(r.x,r.y+0.5,r.z);
+  var gkey=r?(r.slabTop?r.topKey:wkey(r.x,r.y,r.z)):null;
+  if(r&&r.x!==undefined&&gkey&&!world.has(gkey)){
+    var ghostOY=r.slabTop?0.75:0.5;
+    ghostMesh.position.set(r.x+0.5,r.y+ghostOY,r.z+0.5);ghostEdge.position.set(r.x+0.5,r.y+ghostOY,r.z+0.5);
     ghostMat.color.set(activeBlock.color||"#ffffff");
     ghostMesh.visible=true;ghostEdge.visible=true;
-    if(pd)pd.textContent=r.x+", "+r.y+", "+r.z;
+    if(pd)pd.textContent=r.x+", "+r.y+", "+r.z+(r.slabTop?" (top)":"");
   }else{ghostMesh.visible=false;ghostEdge.visible=false;if(pd)pd.textContent="-";}
 }
 function doToolAction(e){
-  // Never place/erase when in select mode, never select when in place/erase mode
   if(activeTool==="place"){
     var r=getRayTarget(e,"place");
-    if(r&&r.x!==undefined){beginBatch();placeBlock(r.x,r.y,r.z);endBatch();}
+    if(r&&r.x!==undefined){beginBatch();placeBlock(r.x,r.y,r.z,null,r.slabTop?r.topKey:null);endBatch();}
   } else if(activeTool==="erase"){
     var r2=getRayTarget(e,"erase");
     if(r2&&r2.hitKey){beginBatch();removeBlock(r2.hitKey);endBatch();}
@@ -1150,7 +2081,28 @@ function doToolAction(e){
     } else if(!e.ctrlKey&&!e.shiftKey){
       deselectShape();clearSelection();
     }
+  } else if(activeTool==="debug"){
+    var r4=getRayTarget(e,"select");
+    if(r4&&r4.hitKey){
+      var entry=world.get(r4.hitKey);if(!entry)return;
+      var blk=BLOCKS.find(function(b){return b.id===entry.blockId;});
+      var states=getBlockRotStates(blk);
+      if(states.length<=1){
+        showDebugInfo(blk,states[0],true);
+        toast((blk?blk.name:"Block")+" — no rotation states");
+        return;
+      }
+      var newState=cycleRotState(r4.hitKey);
+      showDebugInfo(blk,newState,false);
+      toast((blk?blk.name:"Block")+" → "+newState.label);
+    }
   }
+}
+function showDebugInfo(blk,state,noRot){
+  var nm=document.getElementById("debug-block-name");
+  var rl=document.getElementById("debug-rot-label");
+  if(nm)nm.textContent=blk?blk.name:"Unknown";
+  if(rl)rl.textContent=noRot?"No rotation states":(state?state.label:"—");
 }
 
 // ═══ THREE.JS INIT ═══
@@ -1237,7 +2189,7 @@ function selectBlocksInRect(x1sc,y1sc,x2sc,y2sc){
   clearSelection();deselectShape();
   world.forEach(function(e,k){
     var p=k.split(",");var x=+p[0],y=+p[1],z=+p[2];
-    proj.set(x,y+0.5,z).project(camera);
+    proj.set(x+0.5,y+0.5,z+0.5).project(camera);
     var sx=(proj.x+1)/2*w, sy=(1-proj.y)/2*h;
     if(sx>=lx&&sx<=rx&&sy>=ty&&sy<=by)selectedKeys.add(k);
   });
@@ -1346,6 +2298,7 @@ document.addEventListener("keydown",function(e){
     if(e.key==="b"||e.key==="B")setTool("place");
     if(e.key==="e"||e.key==="E")setTool("erase");
     if(e.key==="f"||e.key==="F")setTool("select");
+    if(e.key==="d"||e.key==="D")setTool("debug");
     if(e.key==="r"||e.key==="R")resetCamera();
     if(e.key==="q"||e.key==="Q")toggleSwap();
     if((e.key==="g"||e.key==="G")&&selectedShapeId&&activeTool==="select"){
@@ -1375,6 +2328,7 @@ document.addEventListener("keyup",function(e){keysHeld[e.key]=false;});
 document.getElementById("btn-place").addEventListener("click",function(){setTool("place");});
 document.getElementById("btn-erase").addEventListener("click",function(){setTool("erase");});
 document.getElementById("btn-select").addEventListener("click",function(){setTool("select");});
+document.getElementById("btn-debug").addEventListener("click",function(){setTool("debug");});
 document.getElementById("btn-undo").addEventListener("click",undo);
 document.getElementById("btn-redo").addEventListener("click",redo);
 document.getElementById("btn-swap").addEventListener("click",toggleSwap);
@@ -1438,8 +2392,678 @@ document.getElementById("btn-trans-shape").addEventListener("click",function(){
   toast(nowTrans?"Shape: 80% transparent":"Shape: fully opaque");
 });
 
-// ═══ EXPORT / IMPORT ═══
+
+// ════════════════════════════════════════════════════════════
+// LITEMATICA / NBT — FULL BLOCK STATE SUPPORT
+// ════════════════════════════════════════════════════════════
+
+// ─── BlockID → Minecraft namespace ID ───
+var MC_NAMES = (function(){
+  var m={};
+  // Natural
+  "stone granite polished_granite diorite polished_diorite andesite polished_andesite deepslate tuff calcite dripstone_block dirt grass_block podzol mycelium mud clay sand red_sand gravel snow_block ice packed_ice blue_ice netherrack soul_sand soul_soil end_stone obsidian crying_obsidian bedrock moss_block rooted_dirt".split(" ").forEach(function(b){m[b]=b;});
+  // Ores
+  "coal_ore iron_ore copper_ore gold_ore redstone_ore emerald_ore lapis_ore diamond_ore nether_gold_ore nether_quartz_ore ancient_debris deepslate_coal_ore deepslate_iron_ore deepslate_gold_ore deepslate_diamond_ore deepslate_emerald_ore deepslate_lapis_ore deepslate_redstone_ore deepslate_copper_ore".split(" ").forEach(function(b){m[b]=b;});
+  // Ore blocks
+  "coal_block iron_block copper_block gold_block diamond_block emerald_block lapis_block redstone_block netherite_block quartz_block quartz_pillar amethyst_block".split(" ").forEach(function(b){m[b]=b;});
+  // Wood types
+  ["oak","spruce","birch","jungle","acacia","dark_oak","mangrove","cherry","bamboo"].forEach(function(t){
+    [t+"_log",t+"_wood","stripped_"+t+"_log",t+"_planks",t+"_slab",t+"_stairs",t+"_fence",t+"_fence_gate",t+"_door",t+"_trapdoor",t+"_pressure_plate"].forEach(function(b){m[b]=b;});
+  });
+  m["bamboo_block"]="bamboo_block"; m["bamboo_planks"]="bamboo_planks"; m["bamboo_slab"]="bamboo_slab"; m["bamboo_stairs"]="bamboo_stairs";
+  // Nether wood
+  "crimson_stem crimson_planks crimson_slab crimson_stairs crimson_door crimson_trapdoor crimson_fence crimson_fence_gate warped_stem warped_planks warped_slab warped_stairs warped_door warped_trapdoor warped_fence warped_fence_gate".split(" ").forEach(function(b){m[b]=b;});
+  // Stone/brick
+  "cobblestone mossy_cobblestone cobblestone_slab cobblestone_stairs stone_bricks mossy_stone_bricks cracked_stone_bricks chiseled_stone_bricks stone_brick_slab stone_brick_stairs bricks brick_slab brick_stairs smooth_stone smooth_stone_slab sandstone smooth_sandstone sandstone_slab sandstone_stairs red_sandstone red_sandstone_slab red_sandstone_stairs nether_bricks red_nether_bricks nether_brick_slab nether_brick_stairs prismarine dark_prismarine prismarine_bricks prismarine_slab prismarine_stairs purpur_block purpur_pillar purpur_slab purpur_stairs blackstone polished_blackstone polished_blackstone_bricks blackstone_slab blackstone_stairs cobbled_deepslate polished_deepslate deepslate_bricks deepslate_tiles deepslate_brick_slab deepslate_brick_stairs tuff_slab tuff_stairs mud_bricks mud_brick_slab mud_brick_stairs".split(" ").forEach(function(b){m[b]=b;});
+  // Concrete (short IDs)
+  var cc=["white","light_gray","gray","black","red","orange","yellow","lime","green","cyan","light_blue","blue","purple","magenta","pink","brown"];
+  ["wc","lgc","gc","bkc","rc","oc","yc","lic","grc","cyc","lbc","blc","puc","mac","pic","brc"].forEach(function(id,i){m[id]=cc[i]+"_concrete";});
+  ["wcp","lgcp","gcp","bkcp","rcp","ocp","ycp","licp","grcp","cycp","lbcp","blcp","pucp","macp","picp","brcp"].forEach(function(id,i){m[id]=cc[i]+"_concrete_powder";});
+  // Terracotta
+  m["terracotta"]="terracotta";
+  var tc=["white","red","orange","yellow","brown","green","cyan","blue","purple","light_gray","gray","black","light_blue","pink","lime","magenta"];
+  ["wt","rt","ot","yt","brt","grt","cyt","blt","put","lt","gt","bkt","lbt","pit","lit","mat"].forEach(function(id,i){m[id]=tc[i]+"_terracotta";});
+  // Glazed terracotta
+  var gc=["white","red","orange","yellow","green","cyan","blue","purple","pink","black"];
+  ["wgt","rgt","ogt","ygt","grgt","cygt","blgt","pugt","pigt","bkgt"].forEach(function(id,i){m[id]=gc[i]+"_glazed_terracotta";});
+  // Wool
+  var wc2=["white","red","blue","green","yellow","black","orange","purple","cyan","pink","light_gray","green","lime","light_blue","magenta","brown"];
+  ["ww","rw","bw","gw","yw","bkw","ow","pw","cyw","piw","lgw","grw","liw","lbw","maw","brw"].forEach(function(id,i){m[id]=wc2[i]+"_wool";});
+  // Glass
+  m["glass"]="glass"; m["tinted_glass"]="tinted_glass";
+  var glassC=["white","red","orange","yellow","green","cyan","blue","purple","pink","magenta","lime","brown","black"];
+  ["white_glass","red_glass","orange_glass","yellow_glass","green_glass","cyan_glass","blue_glass","purple_glass","pink_glass","magenta_glass","lime_glass","brown_glass","black_glass"].forEach(function(id,i){m[id]=glassC[i]+"_stained_glass";});
+  // Functional blocks
+  "crafting_table furnace blast_furnace smoker stonecutter cartography_table fletching_table smithing_table loom barrel chest trapped_chest ender_chest anvil chipped_anvil damaged_anvil beacon brewing_stand enchanting_table composter jukebox note_block bell lodestone respawn_anchor bookshelf grindstone lectern".split(" ").forEach(function(b){m[b]=b;});
+  // Redstone
+  "redstone_block redstone_lamp redstone_torch repeater comparator observer piston sticky_piston dispenser dropper hopper target_block lever daylight_detector tripwire_hook lightning_rod sculk_sensor calibrated_sculk_sensor".split(" ").forEach(function(b){m[b]=b;});
+  // Rails
+  "rail powered_rail detector_rail activator_rail".split(" ").forEach(function(b){m[b]=b;});
+  // Nether/End
+  "magma_block basalt smooth_basalt glowstone shroomlight crimson_nylium warped_nylium nether_wart_block warped_wart_block chorus_plant chorus_flower".split(" ").forEach(function(b){m[b]=b;});
+  // Nature
+  "oak_leaves birch_leaves spruce_leaves jungle_leaves acacia_leaves dark_oak_leaves mangrove_leaves cherry_leaves cactus melon pumpkin jack_o_lantern hay_bale bone_block moss_carpet".split(" ").forEach(function(b){m[b]=b;});
+  // Light/deco
+  "sea_lantern end_rod lantern soul_lantern torch soul_torch campfire soul_campfire copper_bulb chain amethyst_cluster budding_amethyst".split(" ").forEach(function(b){m[b]=b;});
+  m["froglights_ochre"]="ochre_froglight"; m["froglights_verdant"]="verdant_froglight"; m["froglights_pearlescent"]="pearlescent_froglight";
+  m["coral_block_tube"]="tube_coral_block"; m["coral_block_brain"]="brain_coral_block"; m["coral_block_bubble"]="bubble_coral_block"; m["coral_block_fire"]="fire_coral_block"; m["coral_block_horn"]="horn_coral_block";
+  m["pointed_dripstone_up"]="pointed_dripstone"; m["pointed_dripstone_down"]="pointed_dripstone";
+  // Special
+  "tnt sponge wet_sponge scaffolding powder_snow cake iron_door iron_trapdoor iron_bars water lava".split(" ").forEach(function(b){m[b]=b;});
+  m["bed_red"]="red_bed"; m["bed_blue"]="blue_bed"; m["bed_white"]="white_bed";
+
+  // Walls
+  "cobblestone_wall mossy_cobblestone_wall stone_brick_wall mossy_stone_brick_wall brick_wall sandstone_wall red_sandstone_wall granite_wall diorite_wall andesite_wall prismarine_wall nether_brick_wall red_nether_brick_wall end_stone_brick_wall blackstone_wall polished_blackstone_wall polished_blackstone_brick_wall cobbled_deepslate_wall polished_deepslate_wall deepslate_brick_wall deepslate_tile_wall tuff_wall tuff_brick_wall mud_brick_wall".split(" ").forEach(function(b){m[b]=b;});
+  // Buttons
+  "stone_button oak_button spruce_button birch_button jungle_button acacia_button dark_oak_button mangrove_button cherry_button crimson_button warped_button polished_blackstone_button bamboo_button".split(" ").forEach(function(b){m[b]=b;});
+  // Pressure plates
+  "stone_pressure_plate polished_blackstone_pressure_plate light_weighted_pressure_plate heavy_weighted_pressure_plate".split(" ").forEach(function(b){m[b]=b;});
+  // Signs (all types: standing + wall)
+  "oak_sign spruce_sign birch_sign jungle_sign acacia_sign dark_oak_sign mangrove_sign cherry_sign bamboo_sign crimson_sign warped_sign".split(" ").forEach(function(b){m[b]=b;m["wall_"+b]="wall_"+b;});
+  // Carpets
+  "white_carpet light_gray_carpet gray_carpet black_carpet red_carpet orange_carpet yellow_carpet lime_carpet green_carpet cyan_carpet light_blue_carpet blue_carpet purple_carpet magenta_carpet pink_carpet brown_carpet".split(" ").forEach(function(b){m[b]=b;});
+  // Candles
+  "candle white_candle light_gray_candle gray_candle black_candle red_candle orange_candle yellow_candle lime_candle green_candle cyan_candle light_blue_candle blue_candle purple_candle magenta_candle pink_candle brown_candle".split(" ").forEach(function(b){m[b]=b;});
+  // Glass panes
+  "glass_pane white_stained_glass_pane orange_stained_glass_pane magenta_stained_glass_pane light_blue_stained_glass_pane yellow_stained_glass_pane lime_stained_glass_pane pink_stained_glass_pane gray_stained_glass_pane light_gray_stained_glass_pane cyan_stained_glass_pane purple_stained_glass_pane blue_stained_glass_pane brown_stained_glass_pane green_stained_glass_pane red_stained_glass_pane black_stained_glass_pane".split(" ").forEach(function(b){m[b]=b;});
+  m["white_glass_pane"]="white_stained_glass_pane";m["red_glass_pane"]="red_stained_glass_pane";m["orange_glass_pane"]="orange_stained_glass_pane";m["yellow_glass_pane"]="yellow_stained_glass_pane";m["green_glass_pane"]="green_stained_glass_pane";m["cyan_glass_pane"]="cyan_stained_glass_pane";m["blue_glass_pane"]="blue_stained_glass_pane";m["purple_glass_pane"]="purple_stained_glass_pane";m["pink_glass_pane"]="pink_stained_glass_pane";m["magenta_glass_pane"]="magenta_stained_glass_pane";m["lime_glass_pane"]="lime_stained_glass_pane";m["brown_glass_pane"]="brown_stained_glass_pane";m["black_glass_pane"]="black_stained_glass_pane";m["light_blue_glass_pane"]="light_blue_stained_glass_pane";m["light_gray_glass_pane"]="light_gray_stained_glass_pane";
+  // Shulker boxes
+  "shulker_box white_shulker_box light_gray_shulker_box gray_shulker_box black_shulker_box red_shulker_box orange_shulker_box yellow_shulker_box lime_shulker_box green_shulker_box cyan_shulker_box light_blue_shulker_box blue_shulker_box purple_shulker_box magenta_shulker_box pink_shulker_box brown_shulker_box".split(" ").forEach(function(b){m[b]=b;});
+  // Beds (all colors)
+  m["bed_red"]="red_bed";m["bed_blue"]="blue_bed";m["bed_white"]="white_bed";m["bed_orange"]="orange_bed";m["bed_magenta"]="magenta_bed";m["bed_light_blue"]="light_blue_bed";m["bed_yellow"]="yellow_bed";m["bed_lime"]="lime_bed";m["bed_pink"]="pink_bed";m["bed_gray"]="gray_bed";m["bed_light_gray"]="light_gray_bed";m["bed_cyan"]="cyan_bed";m["bed_purple"]="purple_bed";m["bed_brown"]="brown_bed";m["bed_green"]="green_bed";m["bed_black"]="black_bed";
+  // Copper variants
+  "exposed_copper weathered_copper oxidized_copper waxed_copper_block waxed_exposed_copper waxed_weathered_copper waxed_oxidized_copper cut_copper exposed_cut_copper weathered_cut_copper oxidized_cut_copper cut_copper_slab cut_copper_stairs copper_grate copper_door copper_trapdoor chiseled_copper copper_bulb".split(" ").forEach(function(b){m[b]=b;});
+  m["waxed_copper"]="waxed_copper_block";m["copper_bulb_exposed"]="exposed_copper_bulb";m["copper_bulb_weathered"]="weathered_copper_bulb";m["copper_bulb_oxidized"]="oxidized_copper_bulb";m["iron_door_exposed"]="exposed_copper_door";
+  // End
+  "end_stone_bricks end_stone_brick_slab end_stone_brick_stairs".split(" ").forEach(function(b){m[b]=b;});
+  // Bamboo / Sculk
+  m["stripped_bamboo_block"]="stripped_bamboo_block";
+  "sculk sculk_vein sculk_catalyst sculk_shrieker".split(" ").forEach(function(b){m[b]=b;});
+  // Mangrove
+  "mangrove_roots muddy_mangrove_roots mangrove_log".split(" ").forEach(function(b){m[b]=b;});
+  // Tuff 1.21
+  "tuff_bricks chiseled_tuff polished_tuff".split(" ").forEach(function(b){m[b]=b;});
+  // 1.21 specials
+  "trial_spawner vault heavy_core decorated_pot suspicious_sand suspicious_gravel chiseled_bookshelf crafter".split(" ").forEach(function(b){m[b]=b;});
+  // Plants
+  "fern large_fern tall_grass grass dead_bush dandelion poppy blue_orchid allium azure_bluet red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy cornflower lily_of_the_valley wither_rose sunflower lilac rose_bush peony pitcher_plant torchflower pink_petals spore_blossom big_dripleaf small_dripleaf glow_lichen vine weeping_vines twisting_vines sweet_berry_bush cave_vines lily_pad kelp wheat potatoes carrots beetroots nether_wart melon_stem pumpkin_stem sugar_cane".split(" ").forEach(function(b){m[b]=b;});
+  m["kelp_plant"]="kelp";m["waterlily"]="lily_pad";m["bamboo_sapling"]="bamboo";
+  "crimson_fungus warped_fungus crimson_roots warped_roots nether_sprouts brown_mushroom red_mushroom brown_mushroom_block red_mushroom_block mushroom_stem".split(" ").forEach(function(b){m[b]=b;});
+  // Saplings
+  "oak_sapling spruce_sapling birch_sapling jungle_sapling acacia_sapling dark_oak_sapling cherry_sapling".split(" ").forEach(function(b){m[b]=b;});
+  m["mangrove_propagule"]="mangrove_propagule";
+  // Amethyst buds
+  "small_amethyst_bud medium_amethyst_bud large_amethyst_bud".split(" ").forEach(function(b){m[b]=b;});
+  // Coral
+  "tube_coral brain_coral bubble_coral fire_coral horn_coral dead_tube_coral dead_brain_coral dead_bubble_coral dead_fire_coral dead_horn_coral tube_coral_fan brain_coral_fan bubble_coral_fan fire_coral_fan horn_coral_fan".split(" ").forEach(function(b){m[b]=b;});
+  // Ocean
+  "sea_pickle turtle_egg seagrass dried_kelp_block".split(" ").forEach(function(b){m[b]=b;});
+  // Nether misc
+  "gilded_blackstone polished_basalt".split(" ").forEach(function(b){m[b]=b;});
+  // Decorative
+  "flower_pot painting item_frame glow_item_frame armor_stand".split(" ").forEach(function(b){m[b]=b;});
+  // Command/structure
+  "jigsaw_block structure_block command_block chain_command_block repeating_command_block barrier light_block spawner".split(" ").forEach(function(b){m[b]=b;});
+  m["nether_brick_fence"]="nether_brick_fence";
+  m["monster_egg"]="infested_stone";
+  m["piston_head"]="piston_head";m["moving_piston"]="moving_piston";
+
+  return m;
+})();
+
+// Reverse map for import
+var MC_TO_BLOCKID=(function(){
+  var r={};
+  Object.keys(MC_NAMES).forEach(function(k){
+    var v=MC_NAMES[k];
+    if(!r[v])r[v]=k; // first match wins
+  });
+  return r;
+})();
+
+function getMCName(blockId){return "minecraft:"+(MC_NAMES[blockId]||blockId);}
+
+// ─── COMPREHENSIVE BLOCK PROPERTIES ───
+var FACES4=["north","east","south","west"];
+var FACES6=["north","east","south","west","up","down"];
+
+// Blocks that can be waterlogged
+var CAN_WATERLOG=new Set(["chest","trapped_chest","ender_chest","prismarine","dark_prismarine","prismarine_bricks","prismarine_slab","prismarine_stairs","cobblestone_slab","stone_brick_slab","brick_slab","sandstone_slab","red_sandstone_slab","smooth_stone_slab","nether_brick_slab","purpur_slab","blackstone_slab","cobbled_deepslate","deepslate_brick_slab","iron_bars","glass_pane","scaffolding","sea_lantern","lantern","soul_lantern","chain","campfire","soul_campfire","end_rod"]);
+
+function getBlockProps(key, blockId, half){
+  var blk=BLOCKS.find(function(b){return b.id===blockId;});
+  if(!blk)return {};
+  var rotIdx=worldRotIndex.get(key)||0;
+  var props={};
+  var r=blk.r;
+
+  // Axis / pillar
+  if(r==="axis"||r==="pillar"){
+    props.axis=rotIdx===0?"y":rotIdx===1?"x":"z";
+  }
+  // 4-direction facing
+  else if(r==="face"){
+    props.facing=FACES4[rotIdx%4];
+    // Furnace family
+    if(blockId==="furnace"||blockId==="blast_furnace"||blockId==="smoker") props.lit="false";
+    if(blockId==="loom"||blockId==="stonecutter"||blockId==="lectern") {}
+    if(blockId==="anvil"||blockId==="chipped_anvil"||blockId==="damaged_anvil") {}
+    if(blockId==="bell"){ props.attachment="floor"; props.powered="false"; }
+    if(blockId==="grindstone") props.face="floor";
+    if(blockId==="repeater"){ props.delay="1"; props.locked="false"; props.powered="false"; }
+    if(blockId==="comparator"){ props.mode="compare"; props.powered="false"; }
+    if(blockId==="chest"||blockId==="trapped_chest"||blockId==="ender_chest"){ props.type="single"; props.waterlogged="false"; }
+    if(blockId==="barrel") props.open="false";
+    if(blockId==="lectern"){ props.has_book="false"; props.powered="false"; }
+    if(blockId==="pumpkin"||blockId==="jack_o_lantern") {}
+    if(blockId.indexOf("fence_gate")>=0){ props.in_wall="false"; props.open="false"; props.powered="false"; }
+    if(blockId==="campfire"||blockId==="soul_campfire"){ props.lit="true"; props.signal_fire="false"; props.waterlogged="false"; }
+    if(blockId==="tripwire_hook"){ props.attached="false"; props.powered="false"; }
+    if(blockId==="calibrated_sculk_sensor"){ props.sculk_sensor_phase="inactive"; props.waterlogged="false"; props.power="0"; }
+    if(blockId==="lever"){ props.face="floor"; props.powered="false"; }
+    if(blockId==="redstone_torch"){ props.lit="true"; }
+  }
+  // 6-direction facing
+  else if(r==="face6"){
+    props.facing=FACES6[rotIdx%6];
+    if(blockId==="observer"||blockId==="piston"||blockId==="sticky_piston"){ props.extended="false"; if(blockId==="observer")props.powered="false"; }
+    if(blockId==="dispenser"||blockId==="dropper"){ props.triggered="false"; }
+    if(blockId==="barrel"){ props.open="false"; }
+    if(blockId==="end_rod"){ props.waterlogged="false"; }
+    if(blockId==="lightning_rod"){ props.powered="false"; props.waterlogged="false"; }
+    if(blockId==="amethyst_cluster"){ props.waterlogged="false"; }
+  }
+  // Slab
+  else if(r==="slab"){
+    var t=isTopSlabKey(key)?"top":(rotIdx===0?"bottom":rotIdx===1?"top":"double");
+    if(half)t=half;
+    props.type=t;
+    props.waterlogged="false";
+  }
+  // Stairs
+  else if(r==="stairs"){
+    props.facing=FACES4[rotIdx%4];
+    props.half=rotIdx<4?"bottom":"top";
+    props.shape="straight";
+    props.waterlogged="false";
+  }
+  // Door
+  else if(r==="door"){
+    props.facing=FACES4[rotIdx%4];
+    props.half=half||"lower";
+    props.hinge="left";
+    props.open="false";
+    props.powered="false";
+  }
+  // Trapdoor
+  else if(r==="trapdoor"){
+    var isOpen=rotIdx>=2;
+    props.facing=FACES4[Math.max(0,rotIdx-2)%4];
+    props.half=rotIdx===1?"top":"bottom";
+    props.open=isOpen?"true":"false";
+    props.powered="false";
+    props.waterlogged="false";
+  }
+  // Rail
+  else if(r==="rail"){
+    var rshapes=["north_south","east_west","ascending_north","ascending_south","ascending_east","ascending_west"];
+    props.shape=rshapes[rotIdx%6];
+    if(blockId==="powered_rail"||blockId==="activator_rail"||blockId==="detector_rail") props.powered="false";
+    props.waterlogged="false";
+  }
+  // Multi-face
+  else if(r==="multi"){
+    props.up="false";props.down="false";props.north="false";props.south="false";props.east="false";props.west="false";
+  }
+
+  // Block-specific overrides (regardless of rotation type)
+  var leafTypes={"oak_leaves":1,"birch_leaves":1,"spruce_leaves":1,"jungle_leaves":1,"acacia_leaves":1,"dark_oak_leaves":1,"mangrove_leaves":1,"cherry_leaves":1};
+  if(leafTypes[blockId]){ props.distance="7"; props.persistent="true"; props.waterlogged="false"; }
+  if(blockId==="note_block"){ props.instrument="harp"; props.note="0"; props.powered="false"; }
+  if(blockId==="redstone_lamp") props.lit="false";
+  if(blockId==="hopper"){ props.enabled="true"; if(!props.facing)props.facing="down"; }
+  if(blockId==="daylight_detector"){ props.inverted="false"; props.power="0"; }
+  if(blockId==="sculk_sensor"){ props.sculk_sensor_phase="inactive"; props.waterlogged="false"; props.power="0"; }
+  if(blockId==="respawn_anchor") props.charges="0";
+  if(blockId==="composter") props.level="0";
+  if(blockId==="beacon") {} // no state
+  if(blockId==="water"||blockId==="lava") props.level="0";
+  if(blockId.indexOf("pressure_plate")>=0) props.powered="false";
+  if(blockId==="target_block") props.power="0";
+  if(blockId==="hay_bale"){ if(!props.axis)props.axis="y"; }
+  if(blockId==="bone_block"){ if(!props.axis)props.axis="y"; }
+  if(blockId==="pointed_dripstone_up"){ props.thickness="tip"; props.vertical_direction="up"; props.waterlogged="false"; }
+  if(blockId==="pointed_dripstone_down"){ props.thickness="tip"; props.vertical_direction="down"; props.waterlogged="false"; }
+  if(CAN_WATERLOG.has(blockId)&&props.waterlogged===undefined) props.waterlogged="false";
+  return props;
+}
+
+// State string for palette dedup
+function stateString(mcName, props){
+  if(!props||!Object.keys(props).length)return mcName+"|";
+  var s=Object.keys(props).sort().map(function(k){return k+"="+props[k];}).join(",");
+  return mcName+"|"+s;
+}
+
+// ─── NBT WRITER ───
+function makeNBTWriter(){
+  var buf=[];
+  var enc=new TextEncoder();
+  function byte_(v){buf.push(v&0xFF);}
+  function ushort_(v){v=((v%65536)+65536)%65536;buf.push((v>>8)&0xFF,v&0xFF);}
+  function int_(v){var u=v>>>0;buf.push((u>>>24)&0xFF,(u>>>16)&0xFF,(u>>>8)&0xFF,u&0xFF);}
+  function str_(s){var b=enc.encode(s);ushort_(b.length);for(var i=0;i<b.length;i++)buf.push(b[i]);}
+  function long_(bigVal){
+    // Write as big-endian signed int64 using BigInt
+    var n=BigInt.asIntN(64,bigVal);
+    var hi=Number(BigInt.asIntN(32,n>>32n));
+    var lo=Number(BigInt.asIntN(32,n&0xFFFFFFFFn));
+    int_(hi);int_(lo);
+  }
+  function tag(type,name,fn){byte_(type);str_(name);fn();}
+
+  // Root compound: type 10, empty name, no closing TAG_End here (appended later)
+  byte_(10);str_("");
+
+  function W_compound(name,fn){tag(10,name,function(){fn();byte_(0);});}
+  function W_int(name,v){tag(3,name,function(){int_(v);});}
+  function W_long(name,bigVal){tag(4,name,function(){long_(bigVal);});}
+  function W_string(name,v){tag(8,name,function(){str_(v);});}
+  function W_longArray(name,bigints){
+    tag(12,name,function(){
+      int_(bigints.length);
+      bigints.forEach(function(b){long_(b);});
+    });
+  }
+  function W_listCompound(name,count,fn){
+    tag(9,name,function(){
+      byte_(10);int_(count);
+      for(var i=0;i<count;i++){fn(i);byte_(0);}
+    });
+  }
+  function W_emptyList(name,elemType){tag(9,name,function(){byte_(elemType||0);int_(0);});}
+
+  return{
+    int:W_int, long:W_long, string:W_string, compound:W_compound,
+    longArray:W_longArray, listCompound:W_listCompound, emptyList:W_emptyList,
+    bytes:function(){return new Uint8Array(buf);}
+  };
+}
+
+// ─── NBT READER ───
+function parseNBT(buffer){
+  var dv=new DataView(buffer);
+  var p=0;
+  var dec=new TextDecoder("utf-8");
+  function u8(){return dv.getUint8(p++);}
+  function i8(){return dv.getInt8(p++);}
+  function i16(){var v=dv.getInt16(p,false);p+=2;return v;}
+  function u16(){var v=dv.getUint16(p,false);p+=2;return v;}
+  function i32(){var v=dv.getInt32(p,false);p+=4;return v;}
+  function i64(){var hi=dv.getInt32(p,false);p+=4;var lo=dv.getUint32(p,false);p+=4;return (BigInt(hi)<<32n)|BigInt(lo);}
+  function str(){var n=u16();var b=new Uint8Array(buffer,p,n);p+=n;return dec.decode(b);}
+  function pay(t){
+    if(t===0)return null;
+    if(t===1)return i8();
+    if(t===2)return i16();
+    if(t===3)return i32();
+    if(t===4)return i64();
+    if(t===5){var f=dv.getFloat32(p,false);p+=4;return f;}
+    if(t===6){var d=dv.getFloat64(p,false);p+=8;return d;}
+    if(t===7){var n=i32();var a=new Int8Array(buffer,p,n);p+=n;return Array.from(a);}
+    if(t===8)return str();
+    if(t===9){var et=u8(),cnt=i32(),arr=[];for(var i=0;i<cnt;i++)arr.push(pay(et));return{_t:et,items:arr};}
+    if(t===10){var o={};while(true){var tt=u8();if(!tt)break;var nm=str();o[nm]=pay(tt);}return o;}
+    if(t===11){var n=i32(),a=[];for(var i=0;i<n;i++)a.push(i32());return a;}
+    if(t===12){var n=i32(),a=[];for(var i=0;i<n;i++)a.push(i64());return a;}
+    return null;
+  }
+  var rt=u8();str(); // root type + empty name
+  return pay(rt);
+}
+
+// ─── GZIP ───
+async function gzipBytes(u8){
+  var cs=new CompressionStream("gzip"),w=cs.writable.getWriter(),chunks=[];
+  w.write(u8);w.close();
+  var r=cs.readable.getReader();
+  for(;;){var c=await r.read();if(c.done)break;chunks.push(c.value);}
+  var tot=chunks.reduce(function(a,c){return a+c.length;},0);
+  var out=new Uint8Array(tot),off=0;
+  chunks.forEach(function(c){out.set(c,off);off+=c.length;});
+  return out;
+}
+async function gunzipBytes(u8){
+  var ds=new DecompressionStream("gzip"),w=ds.writable.getWriter(),chunks=[];
+  w.write(u8);w.close();
+  var r=ds.readable.getReader();
+  for(;;){var c=await r.read();if(c.done)break;chunks.push(c.value);}
+  var tot=chunks.reduce(function(a,c){return a+c.length;},0);
+  var out=new Uint8Array(tot),off=0;
+  chunks.forEach(function(c){out.set(c,off);off+=c.length;});
+  return out.buffer;
+}
+
+// ─── LITEMATICA EXPORT ───
+async function exportLitematica(){
+  // Collect blocks - include door tops as explicit blocks with half=upper
+  var blockList=[];
+  var minX=9999,minY=9999,minZ=9999,maxX=-9999,maxY=-9999,maxZ=-9999;
+  world.forEach(function(e,k){
+    var xyz=baseXYZ(k);
+    var isDoorTop=e.isDoorTop||false;
+    blockList.push({x:xyz.x,y:xyz.y,z:xyz.z,blockId:e.blockId,key:k,isDoorTop:isDoorTop});
+    minX=Math.min(minX,xyz.x);minY=Math.min(minY,xyz.y);minZ=Math.min(minZ,xyz.z);
+    maxX=Math.max(maxX,xyz.x);maxY=Math.max(maxY,xyz.y);maxZ=Math.max(maxZ,xyz.z);
+  });
+  if(!blockList.length){toast("No blocks to export");return;}
+  toast("Building litematica… "+blockList.length+" blocks");
+
+  var sX=maxX-minX+1,sY=maxY-minY+1,sZ=maxZ-minZ+1;
+  var vol=sX*sY*sZ;
+
+  // Build palette
+  var palette=[{Name:"minecraft:air",Properties:null}];
+  var paletteMap=new Map();
+  paletteMap.set("minecraft:air|",0);
+
+  function ensurePalette(mcName,props){
+    var ss=stateString(mcName,props);
+    if(!paletteMap.has(ss)){
+      paletteMap.set(ss,palette.length);
+      palette.push({Name:mcName,Properties:props&&Object.keys(props).length?props:null});
+    }
+    return paletteMap.get(ss);
+  }
+
+  // Pre-compute palette indices for all blocks
+  var blockPalIdx=[];
+  blockList.forEach(function(b){
+    var mcName=getMCName(b.blockId);
+    var half=b.isDoorTop?"upper":undefined;
+    var props=getBlockProps(b.key,b.blockId,half);
+    var idx=ensurePalette(mcName,props);
+    blockPalIdx.push(idx);
+  });
+
+  // Build flat index array (vol entries, default 0=air)
+  var indices=new Int32Array(vol);
+  blockList.forEach(function(b,bi){
+    var rx=b.x-minX,ry=b.y-minY,rz=b.z-minZ;
+    var i=ry*sX*sZ+rz*sX+rx;
+    if(i>=0&&i<vol)indices[i]=blockPalIdx[bi];
+  });
+
+  // Pack into longs
+  var bpe=Math.max(2,Math.ceil(Math.log2(Math.max(2,palette.length))));
+  var vpl=Math.floor(64/bpe);
+  var numL=Math.ceil(vol/vpl);
+  var mask=(1n<<BigInt(bpe))-1n;
+  var longs=[];
+  for(var li=0;li<numL;li++)longs.push(0n);
+  for(var i=0;i<vol;i++){
+    var li2=Math.floor(i/vpl);
+    var bo=(i%vpl)*bpe;
+    longs[li2]|=(BigInt(indices[i])&mask)<<BigInt(bo);
+  }
+
+  // Build NBT
+  var W=makeNBTWriter();
+  var now=BigInt(Date.now());
+
+  W.int("Version",6);
+  W.int("MinecraftDataVersion",3953); // 1.21.4
+  W.compound("Metadata",function(){
+    W.string("Name","BlockForge Export");
+    W.string("Description","Exported from BlockForge — blockforge.app");
+    W.int("RegionCount",1);
+    W.long("TimeCreated",now);
+    W.long("TimeModified",now);
+    W.compound("EnclosingSize",function(){W.int("x",sX);W.int("y",sY);W.int("z",sZ);});
+    W.listCompound("Regions",1,function(){
+      W.string("Name","main");
+      W.compound("Position",function(){W.int("x",0);W.int("y",0);W.int("z",0);});
+      W.compound("Size",function(){W.int("x",sX);W.int("y",sY);W.int("z",sZ);});
+    });
+  });
+  W.compound("Regions",function(){
+    W.compound("main",function(){
+      W.compound("Position",function(){W.int("x",minX);W.int("y",minY);W.int("z",minZ);});
+      W.compound("Size",function(){W.int("x",sX);W.int("y",sY);W.int("z",sZ);});
+      // BlockStatePalette
+      var W2=W;
+      var paletteArr=palette;
+      W2.listCompound("BlockStatePalette",paletteArr.length,function(i2){
+        var pe=paletteArr[i2];
+        W2.string("Name",pe.Name);
+        if(pe.Properties){
+          W2.compound("Properties",function(){
+            Object.keys(pe.Properties).sort().forEach(function(pk){
+              W2.string(pk,String(pe.Properties[pk]));
+            });
+          });
+        }
+      });
+      W.longArray("BlockStates",longs);
+      W.emptyList("Entities",10);
+      W.emptyList("TileEntities",10);
+      W.emptyList("PendingBlockTicks",10);
+      W.emptyList("PendingFluidTicks",10);
+    });
+  });
+
+  // Close root compound
+  var raw=W.bytes();
+  var final_=new Uint8Array(raw.length+1);
+  final_.set(raw);final_[raw.length]=0;
+
+  try{
+    var comp=await gzipBytes(final_);
+    var blob=new Blob([comp],{type:"application/octet-stream"});
+    var a=document.createElement("a");
+    a.href=URL.createObjectURL(blob);
+    a.download="blockforge-world.litematica";
+    a.click();
+    toast("Exported "+blockList.length+" blocks (palette: "+palette.length+", "+bpe+" bits/block)");
+  }catch(err){
+    toast("Export failed: "+err.message);
+    console.error("Litematica export error:",err);
+  }
+}
+
+// ─── LITEMATICA IMPORT ───
+async function importLitematica(file){
+  try{
+    toast("Reading .litematica…");
+    var buf=await file.arrayBuffer();
+    var dec=await gunzipBytes(new Uint8Array(buf));
+    var nbt=parseNBT(dec);
+    var regions=nbt["Regions"];
+    if(!regions){toast("No regions in file");return;}
+
+    // Clear world
+    beginBatch();[...world.keys()].forEach(function(k){removeBlock(k);});endBatch();
+    shapes.clear();lockedShapes.clear();transparentShapes.clear();selectedShapeId=null;
+    if(!layers.length)layers.push({id:0,name:"Layer 1",visible:true,color:"#5dde45",count:0});
+    activeLayerId=layers[0].id;
+
+    var placed=0;
+    Object.keys(regions).forEach(function(rname){
+      var reg=regions[rname];
+      var pal=reg["BlockStatePalette"];
+      var bs=reg["BlockStates"];
+      if(!pal||!pal.items||!bs)return;
+      var pItems=pal.items;
+      var size=reg["Size"];if(!size)return;
+      var sX=Math.abs(size["x"]||1),sY=Math.abs(size["y"]||1),sZ=Math.abs(size["z"]||1);
+      var pos=reg["Position"]||{};
+      var ox=Math.max(0,pos["x"]||0),oy=Math.max(0,pos["y"]||0),oz=Math.max(0,pos["z"]||0);
+      var vol=sX*sY*sZ;
+      var psz=pItems.length;
+      var bpe=Math.max(2,Math.ceil(Math.log2(Math.max(2,psz))));
+      var vpl=Math.floor(64/bpe);
+      var mask=(1n<<BigInt(bpe))-1n;
+
+      function getIdx(i){
+        var li=Math.floor(i/vpl),bo=(i%vpl)*bpe;
+        if(li>=bs.length)return 0;
+        return Number((bs[li]>>BigInt(bo))&mask);
+      }
+
+      beginBatch();
+      for(var ry=0;ry<sY;ry++){
+        for(var rz=0;rz<sZ;rz++){
+          for(var rx=0;rx<sX;rx++){
+            var i=ry*sX*sZ+rz*sX+rx;
+            if(i>=vol)continue;
+            var pidx=getIdx(i);
+            if(pidx<=0||pidx>=psz)continue;
+            var pe=pItems[pidx];
+            if(!pe)continue;
+            var mcName=(pe["Name"]||"minecraft:air").replace("minecraft:","");
+            if(mcName==="air")continue;
+
+            var blockId=MC_TO_BLOCKID[mcName];
+            if(!blockId){
+              // Try partial match (e.g. "smooth_stone_slab" → find slab with similar name)
+              blockId=mcName; // use raw, _placeBlock will try BLOCKS lookup
+            }
+            var blk=BLOCKS.find(function(b){return b.id===blockId;});
+            if(!blk){
+              // Try to find closest match
+              var trimmed=mcName.replace(/^(minecraft:)?/,"");
+              blk=BLOCKS.find(function(b){return b.id===trimmed||MC_NAMES[b.id]===trimmed;})||null;
+              if(blk)blockId=blk.id;
+              else{blockId="stone";blk=BLOCKS.find(function(b){return b.id==="stone";});}
+            }
+
+            var props=pe["Properties"]||{};
+            var rotIdx=0;
+            var overrideKey=null;
+            var r=blk?blk.r:"none";
+
+            if(r==="axis"||r==="pillar"){
+              var ax=props["axis"]||"y";rotIdx=ax==="y"?0:ax==="x"?1:2;
+            } else if(r==="face"){
+              rotIdx=Math.max(0,FACES4.indexOf(props["facing"]||"north"));
+            } else if(r==="face6"){
+              rotIdx=Math.max(0,FACES6.indexOf(props["facing"]||"north"));
+            } else if(r==="slab"){
+              var t=props["type"]||"bottom";
+              rotIdx=t==="bottom"?0:t==="top"?1:2;
+              if(rotIdx===1){overrideKey=wkeyTop(rx+ox,ry+oy,rz+oz);}
+            } else if(r==="stairs"){
+              var f=props["facing"]||"north",h=props["half"]||"bottom";
+              rotIdx=Math.max(0,FACES4.indexOf(f))+(h==="top"?4:0);
+            } else if(r==="door"){
+              if(props["half"]==="upper")continue; // skip upper — door placement adds it
+              rotIdx=Math.max(0,FACES4.indexOf(props["facing"]||"north"));
+            } else if(r==="trapdoor"){
+              var f2=props["facing"]||"north",op=props["open"]==="true",h2=props["half"]||"bottom";
+              if(!op)rotIdx=h2==="bottom"?0:1;
+              else rotIdx=2+Math.max(0,FACES4.indexOf(f2));
+            } else if(r==="rail"){
+              var shapes=["north_south","east_west","ascending_north","ascending_south","ascending_east","ascending_west"];
+              rotIdx=Math.max(0,shapes.indexOf(props["shape"]||"north_south"));
+            }
+
+            var wx=rx+ox,wy=ry+oy,wz=rz+oz;
+            if(!inBounds(wx,wy,wz))continue;
+            var k=overrideKey||wkey(wx,wy,wz);
+            if(world.has(k))continue;
+            worldRotIndex.set(k,rotIdx);
+            var sb=activeBlock,sl=activeLayerId;
+            activeBlock=blk;activeLayerId=layers[0].id;
+            placeBlock(wx,wy,wz,null,overrideKey);
+            activeBlock=sb;activeLayerId=sl;
+            placed++;
+          }
+        }
+      }
+      endBatch();
+    });
+
+    renderLayers();updateStats();refreshUndoUI();
+    toast("Imported "+placed+" blocks from .litematica");
+  }catch(err){
+    toast("Import failed: "+err.message);
+    console.error("Litematica import error:",err);
+  }
+}
+
+
+// ════ JSON EXPORT / IMPORT ════
 function exportWorld(){
+  // Show format picker
+  var pick=document.getElementById("export-format-pick");
+  if(pick){pick.classList.toggle("open");return;}
+}
+function exportJSON(){
+  var data={version:1,blocks:[],shapes:[]};
+  world.forEach(function(e,k){
+    var xyz=baseXYZ(k);
+    data.blocks.push({x:xyz.x,y:xyz.y,z:xyz.z,blockId:e.blockId,layerId:e.layerId,
+      shapeId:e.shapeId||null,rotIdx:worldRotIndex.get(k)||0,overrideKey:isTopSlabKey(k)?k:null});
+  });
+  shapes.forEach(function(sh,id){
+    data.shapes.push({id:sh.id,type:sh.type,blockId:sh.blockId,layerId:sh.layerId,
+      locked:lockedShapes.has(id),transparent:transparentShapes.has(id)});
+  });
+  data.layers=layers.map(function(l){return{id:l.id,name:l.name,visible:l.visible,color:l.color};});
+  var blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="blockforge-world.json";a.click();
+  toast("Exported as .json ("+world.size+" blocks)");
+}
+function importWorld(file){
+  if(!file)return;
+  var ext=file.name.split(".").pop().toLowerCase();
+  if(ext==="litematica"){importLitematica(file);return;}
+  // JSON
+  var reader=new FileReader();
+  reader.onload=function(ev){
+    try{
+      var data=JSON.parse(ev.target.result);
+      if(!data.blocks){toast("Invalid file");return;}
+      beginBatch();[...world.keys()].forEach(function(k){removeBlock(k);});endBatch();
+      shapes.clear();lockedShapes.clear();transparentShapes.clear();selectedShapeId=null;
+      if(data.layers&&data.layers.length){
+        layers.length=0;
+        data.layers.forEach(function(l){layers.push({id:l.id,name:l.name,visible:l.visible,color:l.color,count:0});});
+        activeLayerId=layers[0].id;
+        nextLayerId=Math.max.apply(null,layers.map(function(l){return l.id;}))+1;
+      }
+      var shapeMap={};
+      if(data.shapes){data.shapes.forEach(function(s){
+        shapeMap[s.id]={id:s.id,type:s.type,blockId:s.blockId,layerId:s.layerId,blockKeys:new Set(),params:{}};
+        if(s.locked)lockedShapes.add(s.id);
+        if(s.transparent)transparentShapes.add(s.id);
+      });}
+      beginBatch();
+      data.blocks.forEach(function(b){
+        var savedBlock=activeBlock,savedLayer=activeLayerId;
+        activeBlock=BLOCKS.find(function(x){return x.id===b.blockId})||BLOCKS[0];
+        activeLayerId=b.layerId||0;
+        var k=b.overrideKey||wkey(b.x,b.y,b.z);
+        worldRotIndex.set(k,b.rotIdx||0);
+        placeBlock(b.x,b.y,b.z,b.shapeId||null,b.overrideKey||null);
+        if(b.shapeId&&shapeMap[b.shapeId]){shapeMap[b.shapeId].blockKeys.add(k);}
+        activeBlock=savedBlock;activeLayerId=savedLayer;
+      });
+      endBatch();
+      Object.keys(shapeMap).forEach(function(sid){
+        var sh=shapeMap[sid];if(sh.blockKeys.size>0)shapes.set(+sid,sh);
+      });
+      if(data.shapes&&data.shapes.length){
+        nextShapeId=Math.max.apply(null,data.shapes.map(function(s){return s.id;}))+1;
+      }
+      renderLayers();updateStats();refreshUndoUI();
+      toast("Imported "+data.blocks.length+" blocks from .json");
+    }catch(err){toast("Import failed: "+err.message);console.error(err);}
+  };
+  reader.readAsText(file);
+}
+// ═══ EXPORT / IMPORT ═══
+function _unusedOldExportWorld(){
   var data={version:1,blocks:[],shapes:[]};
   world.forEach(function(e,k){
     var p=k.split(",");
@@ -1510,9 +3134,20 @@ renderLayers();
 updateStats();
 refreshUndoUI();
 updateShapeIcons();
+updateActiveBlockInfo();
 
 // Wire new toolbar buttons
-document.getElementById("btn-export").addEventListener("click",exportWorld);
+document.getElementById("btn-export").addEventListener("click",function(e){
+  e.stopPropagation();
+  var pick=document.getElementById("export-format-pick");
+  var rect=document.getElementById("btn-export").getBoundingClientRect();
+  pick.style.top=(rect.bottom+4)+"px";pick.style.left=rect.left+"px";
+  pick.classList.toggle("open");
+});
+document.addEventListener("click",function(){
+  var pick=document.getElementById("export-format-pick");
+  if(pick)pick.classList.remove("open");
+});
 document.getElementById("btn-import").addEventListener("click",function(){document.getElementById("import-file").click();});
 document.getElementById("import-file").addEventListener("change",function(){importWorld(this.files[0]);this.value="";});
 document.getElementById("btn-help").addEventListener("click",function(){document.getElementById("help-modal").classList.add("open");});
